@@ -6,6 +6,13 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 
 ### Added
 
+- **Close a calculator's tab.** Every calculator's tab has a **✕**, plugged in or not, and so
+  has its screen in All screens: the tab and its screen go, and CalcSuite lets go of the
+  calculator (no pictures, no keep-alive keys; it's free for TI's software). **+** after the tabs
+  lists the closed ones ("TI-84 Plus CE (plugged in)"); click one to open its tab again in its
+  place and connect again. A tab closed while its calculator was unplugged comes back by itself
+  when it's plugged in; one closed while plugged in stays closed until opened from +. Macros and
+  the tab order are kept; nothing is remembered across a restart.
 - **Dark question and message boxes.** Every "Start the PC copy?", "Delete from the calculator?",
   "Replace?", "Backup finished" and the like is CalcSuite's own dark box now, not Windows' light
   one: a dark title bar, our own icons (the warning amber, the error red), the same buttons. Enter
