@@ -279,6 +279,8 @@ HOME_STEPS_89 = (("home", "the link's Home"), ("keys %x" % KEY_HOME_89, "HOME"),
 NOT_HOME_TEXT = ("the TI-89 Titanium takes files only on its Home screen, and CalcSuite couldn't "
                  "get it there: open the 89's Home screen (the HOME key, or Home on its Apps "
                  "desktop), then send again")
+RUNNING_TEXT = ("a program is running on the TI-89 Titanium, and it can't take files until it "
+                "ends: finish it (or press ON to break it), then send again")
 
 
 def read_ppm(path):
@@ -320,6 +322,8 @@ def home_89(cmd, tmp_dir=None, pause=0.8, sleep=None):
         return None, "the 89's screen couldn't be read"
     if state in ("home", "busy"):
         return True, []
+    if state == "running":  # Keys would go to the program (ESC cancels its dialogs): none sent
+        return False, RUNNING_TEXT
     taken = []
     for line, what in HOME_STEPS_89:
         code, _lines = cmd(line)

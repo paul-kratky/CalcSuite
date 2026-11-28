@@ -494,11 +494,13 @@ def read_answer_84(m, tmp):
 # columns, rows 3-11 (bench, OS 3.10, 2026-11-28; the Apps desktop and the other apps differ)
 HOME_89_DIVIDERS = (0, 20, 49, 66, 87, 113, 144, 159)
 ANSWER_LINE_89 = "string(ans(1))→zzs:ans(1)→zzv"
+RUNNING_PAIRS_89 = 40  # Under this many solid pixel pairs in the toolbar, it's greyed
 
 
 def ti89_home_state(frame):
     """(frame) -> "home" (Home screen, empty entry line), "busy" (Home, text in the entry
-    line), or "other" (the Apps desktop or another app)"""
+    line), "running" (a program is running: its dialogs and menus sit over the Home screen,
+    whose toolbar is greyed) or "other" (the Apps desktop or another app)"""
     w, h, rgb = frame
     if w != 160 or h != 100:
         return "other"
@@ -509,6 +511,14 @@ def ti89_home_state(frame):
     dividers = [x for x in range(w) if all(dark(x, y) for y in range(3, 12))]
     if dividers != list(HOME_89_DIVIDERS):
         return "other"
+    # A running program keeps the dividers but greys the toolbar's labels: their pixels go
+    # dotted, so side-by-side dark pairs (outside the dividers) nearly vanish (bench, OS 3.10,
+    # 2026-11-28: 104 pairs on Home, 9 while zzohm ran)
+    edges = set(x for d in HOME_89_DIVIDERS for x in (d - 1, d))
+    solid = sum(1 for y in range(2, 13) for x in range(2, w - 2)
+                if x not in edges and dark(x, y) and dark(x + 1, y))
+    if solid < RUNNING_PAIRS_89:
+        return "running"
     # The entry line: rows 84-92, under the full line on row 83 (bench, OS 3.10). After ENTER
     # the last entry stays there highlighted (white on a dark block from the left edge) and
     # typing replaces it: fine. Plain dark text past the cursor's columns is typing: busy.
@@ -528,6 +538,9 @@ def read_answer_89(m, tmp):
     program can't do it: the 89 refuses ans() inside one (bench, OS 3.10: "Invalid ans()")."""
     from calc_models import Ti89
     state = ti89_home_state(_frame(m, tmp))
+    if state == "running":
+        raise LinkError("a program is running on the 89: finish it (or press ON to break it), "
+                        "then Copy answer again")
     if state == "other":
         raise LinkError("open the 89's Home screen first (from the Apps desktop, pick Home), "
                         "then Copy answer again")

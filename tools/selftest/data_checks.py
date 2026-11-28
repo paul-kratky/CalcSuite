@@ -28,9 +28,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 KIT = os.path.dirname(TOOLS)
 sys.path.insert(0, TOOLS)
+sys.path.insert(0, HERE)
 
 import calc_files as cf  # noqa: E402
 import data_bridge as db  # noqa: E402
+from fake89 import draw_labels_89  # noqa: E402
 
 D, F, C = cf.Decimal, cf.Fraction, cf.TIComplex
 
@@ -330,6 +332,8 @@ class FakeLinkMirror(object):
         for x in cols:
             for y in range(1, 15):
                 dot(x, y)
+        if self.screen != "desktop":
+            draw_labels_89(dot, greyed=self.screen == "running")
         for x in range(160):  # The full line above the entry line
             dot(x, 83)
         if self.screen == "busy":
@@ -402,6 +406,11 @@ def answer_checks(root):
     m.screen = "busy"
     said, clip = copy(m)
     f += check(clip is None and "entry line" in said, "Copy answer 89: text in the entry line: says so")
+    m.screen = "running"
+    said, clip = copy(m)
+    f += check(clip is None and "program is running" in said and
+               not [l for l in m.log[-3:] if l.startswith("keys")],
+               "Copy answer 89: a program running (greyed toolbar): types nothing, says so")
     m.screen, m.ans = "selected", F(1, 3)
     said, clip = copy(m)
     f += check(clip == "1/3", "Copy answer 89: the last entry highlighted after ENTER is typed over (%s)" % said)
