@@ -177,11 +177,27 @@ class Tooltip(object):
     def __init__(self, widget, text, delay=450, below=False):
         self.w, self.text, self.delay, self.below = widget, text, delay, below
         self.job = self.tip = None
-        widget.bind("<Enter>", self.enter, add="+")
-        widget.bind("<Leave>", self.leave, add="+")
-        widget.bind("<ButtonPress>", self.leave, add="+")
+        self.cover(widget)
+
+    def cover(self, *widgets):
+        """The widget's parts (its labels...) count as the widget: resting on any shows the
+        tip, moving between them neither hides it nor starts it again"""
+        for w in widgets:
+            w.bind("<Enter>", self.enter, add="+")
+            w.bind("<Leave>", self.leave, add="+")
+            w.bind("<ButtonPress>", self.hide, add="+")
+
+    def over(self, x, y):
+        """(x, y) on the screen is on the widget"""
+        try:
+            x0, y0 = self.w.winfo_rootx(), self.w.winfo_rooty()
+            return x0 <= x < x0 + self.w.winfo_width() and y0 <= y < y0 + self.w.winfo_height()
+        except tk.TclError:
+            return False
 
     def enter(self, ev=None):
+        if self.tip is not None or self.job is not None:
+            return  # From one part to another: as it is
         self.cancel()
         try:
             self.job = self.w.after(self.delay, self.show)
@@ -201,6 +217,8 @@ class Tooltip(object):
         if not self.text:
             return
         try:
+            if not self.over(*self.w.winfo_pointerxy()):
+                return  # The mouse went (a Leave Tk didn't send: the window moved)
             t = self.tip = tk.Toplevel(self.w)
             t.withdraw()
             t.overrideredirect(True)
@@ -223,6 +241,16 @@ class Tooltip(object):
             self.tip = None
 
     def leave(self, ev=None):
+        """The mouse left a part: the tip goes unless it's still on the widget (another part)"""
+        if ev is not None and getattr(ev, "x_root", None) is not None:
+            try:
+                if self.over(int(ev.x_root), int(ev.y_root)):
+                    return
+            except (TypeError, ValueError):
+                pass
+        self.hide()
+
+    def hide(self, ev=None):
         self.cancel()
         if self.tip is not None:
             try:

@@ -177,6 +177,166 @@ def app_icon_checks():
     return f
 
 
+class Mouse(object):
+    """Real Tk mouse events on a tab's parts (event_generate: the window's own event queue,
+    the user's pointer untouched), with the app's clock faked: press, moves, release go to
+    the widget pressed, as Windows' implicit grab sends them"""
+
+    def __init__(self, app):
+        self.app, self.t = app, [100.0]
+        app.clock = lambda: self.t[0]
+        self.w = None
+
+    def at(self, w, dx=0, dy=0):
+        x, y = w.winfo_width() // 2 + dx, w.winfo_height() // 2 + dy
+        return dict(x=x, y=y, rootx=w.winfo_rootx() + x, rooty=w.winfo_rooty() + y)
+
+    def press(self, w, dx=0):
+        self.w, self.dx = w, dx
+        w.event_generate("<ButtonPress-1>", **self.at(w, dx))
+
+    def move(self, dx, dt, dy=0):
+        self.t[0] += dt
+        self.w.event_generate("<Motion>", state=0x100, **self.at(self.w, dx, dy))
+
+    def to_x(self, root_x, dt):
+        self.t[0] += dt
+        w = self.w
+        x = root_x - w.winfo_rootx()
+        y = w.winfo_height() // 2
+        w.event_generate("<Motion>", state=0x100, x=x, y=y, rootx=root_x, rooty=w.winfo_rooty() + y)
+
+    def release(self, dx=0, dt=0.05, dy=0):
+        self.t[0] += dt
+        self.w.event_generate("<ButtonRelease-1>", state=0x100, **self.at(self.w, dx, dy))
+        self.w.update()
+
+
+def strip_checks(app, mirror):
+    """Clicks, drags, the ✕ and moving the window, with real events"""
+    f = 0
+    root = app.root
+    m = Mouse(app)
+    keys0 = app.tab_keys()
+    b = app.tab_widgets["tool:zzb"]
+    # A click with a shaky hand: a few pixels this way and that, held a while: still a click
+    m.press(b["name"])
+    for dx, dt in ((2, 0.05), (-3, 0.1), (5, 0.1), (-6, 0.2), (4, 0.2)):
+        m.move(dx, dt, dy=dx)
+    m.release(3)
+    f += check(app.current == "tool:zzb" and app.tab_keys() == keys0 and not app.drop_mark.winfo_manager(),
+               "tab strip: a click with the hand shaking (up to 6 px, 0.6 s) selects, moves nothing")
+    # A quick flick sideways right after the press (under DRAG_HOLD) is a click too
+    m.press(app.tab_widgets["tool:zzc"]["name"])
+    m.move(30, 0.04)
+    m.release(30, 0.04)
+    f += check(app.current == "tool:zzc" and app.tab_keys() == keys0,
+               "tab strip: a quick flick right after the press is still a click")
+    # Every part of a tab selects it: the frame, its padding, the dot, the status, the line
+    ok = True
+    for part in ("frame", "inner", "dot", "fps", "line"):
+        for k in ("tool:zza", "tool:zzb"):
+            w = app.tab_widgets[k][part]
+            if not w.winfo_ismapped():
+                continue
+            m.press(w)
+            m.release()
+            ok = ok and app.current == k
+    f += check(ok and app.tab_keys() == keys0, "tab strip: a press on any part of a tab selects it")
+    # A real drag: past the threshold, held long enough; the marker while dragging
+    a = app.tab_widgets["tool:zza"]
+    c = app.tab_widgets["tool:zzc"]["frame"]
+    m.press(a["name"])
+    m.move(4, 0.05)
+    m.move(14, 0.15)
+    marked = bool(app.drop_mark.winfo_manager())
+    end = c.winfo_rootx() + c.winfo_width() - 3
+    m.to_x(end, 0.2)
+    m.t[0] += 0.05
+    a["name"].event_generate("<ButtonRelease-1>", state=0x100, x=end - a["name"].winfo_rootx(), y=5,
+                             rootx=end, rooty=a["name"].winfo_rooty() + 5)
+    root.update()
+    f += check(marked and app.tab_keys() == ["all", "tool:zzb", "tool:zzc", "tool:zza"] and
+               not app.drop_mark.winfo_manager() and app.current == "tool:zza" and
+               str(root.cget("cursor")) == "",
+               "tab strip: dragged to the end (real events), the marker while dragging, gone after")
+    f += check(wc.load_order()[:4] == ["all", "tool:zzb", "tool:zzc", "tool:zza"],
+               "tab strip: the order saved for next time")
+    # A drag back where it started: the tab stays selected, the order as it was
+    keys1 = app.tab_keys()
+    m.press(a["name"])
+    m.move(-30, 0.3)
+    m.move(0, 0.1)
+    m.release(0)
+    f += check(app.tab_keys() == keys1 and app.current == "tool:zza",
+               "tab strip: dragged and brought back: same place, still selected")
+    # Nothing in the strip moves while a tab is held: a fit waits for the release
+    n0 = app.fit_count
+    m.press(app.tab_widgets["tool:zzb"]["name"])  # Selecting it asks for a fit
+    m.t[0] += 0.2
+    for _ in range(6):
+        root.after(30)
+        root.update()
+    held = app.fit_count == n0
+    m.release()
+    root.update()
+    f += check(held and app.fit_count == n0 + 1 and app.current == "tool:zzb",
+               "tab strip: no re-fit under the mouse while a tab is held; once at the release")
+    # The ✕: let go of off it, nothing; let go of on it, the tab closes (without selecting it)
+    shut = app.tab_widgets["tool:zzc"]["shut"]
+    m.press(shut)
+    m.release(dx=shut.winfo_width() + 15)
+    f += check("tool:zzc" in app.tab_widgets and app.current == "tool:zzb" and str(shut.cget("fg")) == mirror.th.DIM,
+               "tab strip: ✕ pressed and slid off: nothing closes")
+    m.press(shut)
+    m.release()
+    root.update()
+    f += check("tool:zzc" not in app.tab_widgets and app.current == "tool:zzb",
+               "tab strip: ✕ clicked: that tab closes, the shown one stays")
+    # Its worked-out widths are what Tk gives the tabs (the fit never draws a trial)
+    app.fit_tabs()
+    root.update_idletasks()
+    ok = True
+    for k in app.tab_keys():
+        w = app.tab_widgets[k]
+        compact = str(w["inner"].pack_info().get("padx")) == "8"
+        ok = ok and app.tab_button_width(k, compact, w["name"].cget("text")) == w["frame"].winfo_reqwidth()
+    f += check(ok, "tab strip: the widths fit_tabs works out are the tabs' own")
+    # Fitting again with nothing changed: nothing unmapped, nothing re-titled
+    unmaps = []
+    for k in app.tab_keys():
+        app.tab_widgets[k]["frame"].bind("<Unmap>", lambda e: unmaps.append(e.widget), add="+")
+    slaves = app.strip.pack_slaves()
+    for _ in range(5):
+        app.fit_tabs()
+        root.update()
+    f += check(not unmaps and app.strip.pack_slaves() == slaves, "tab strip: a fit that changes nothing touches nothing")
+    # Moving the window: no fit, nothing unmapped; a new width: one fit after it settles
+    n0 = app.fit_count
+    gx, gy = root.winfo_x(), root.winfo_y()
+    for i in range(30):
+        root.geometry("+%d+%d" % (gx + 3 * (i % 10), gy + (i % 4)))
+        root.update()
+    root.geometry("+%d+%d" % (gx, gy))
+    root.after(120)
+    root.update()
+    f += check(app.fit_count == n0 and not unmaps and app.strip.pack_slaves() == slaves,
+               "tab strip: moving the window 30 times: no re-fit, no tab unmapped (%d fits)" % (app.fit_count - n0))
+    wd = root.winfo_width()
+    for dw in (10, 20, 30, 40):
+        root.geometry("%dx%d" % (wd - dw, root.winfo_height()))
+        root.update()
+    root.after(150)
+    root.update()
+    f += check(app.fit_count == n0 + 1, "tab strip: resizing it: one fit once the width settles (%d)" % (app.fit_count - n0))
+    root.geometry("%dx%d" % (wd, root.winfo_height()))
+    root.update()
+    root.after(150)
+    root.update()
+    app.clock = mirror.App.clock
+    return f
+
+
 def app_checks():
     """The real window with no USB scan: drag a tab (the order and its file), a click selects,
     long tool titles shortened with the full one in the tooltip, many tabs scroll"""
@@ -188,8 +348,9 @@ def app_checks():
     f = 0
     tmp = tempfile.mkdtemp(prefix="calcsuite_selftest_")
     old_store, wc.STORE = wc.STORE, os.path.join(tmp, "tab_order.json")
-    saved_scan = mirror.App.scan_loop
+    saved_scan, saved_driver = mirror.App.scan_loop, mirror.Mirror.check_driver
     mirror.App.scan_loop = lambda self: None
+    mirror.Mirror.check_driver = lambda self: None
     try:
         try:
             app = mirror.App()
@@ -213,33 +374,14 @@ def app_checks():
         name = app.tab_widgets["tool:zzc"]["name"].cget("text")
         f += check(name.endswith("…") and len(name) < 50, "tab strip: a long title cut with … (%r)" % name)
 
-        class Ev(object):
-            def __init__(self, x):
-                self.x_root = x
         keys = app.tab_keys()
         f += check(keys[0] == "all" and keys[1:] == ["tool:zza", "tool:zzb", "tool:zzc"], "tab strip: the order made")
-        a = app.tab_widgets["tool:zza"]["frame"]
-        x0 = a.winfo_rootx() + 10
-        app.tab_press("tool:zza", Ev(x0))
-        app.tab_release("tool:zza", Ev(x0 + 2))
-        f += check(app.current == "tool:zza" and app.tab_keys()[1] == "tool:zza",
-                   "tab strip: a click selects, nothing moves")
-        c = app.tab_widgets["tool:zzc"]["frame"]
-        end = c.winfo_rootx() + c.winfo_width() - 2
-        app.tab_press("tool:zza", Ev(x0))
-        app.tab_motion("tool:zza", Ev(x0 + 40))
-        app.tab_motion("tool:zza", Ev(end))
-        marked = bool(app.drop_mark.winfo_manager())
-        app.tab_release("tool:zza", Ev(end))
-        root.update()
-        f += check(marked and app.tab_keys() == ["all", "tool:zzb", "tool:zzc", "tool:zza"] and
-                   not app.drop_mark.winfo_manager() and app.current == "tool:zza",
-                   "tab strip: dragged to the end, with the drop marker while dragging")
-        f += check(wc.load_order()[:4] == ["all", "tool:zzb", "tool:zzc", "tool:zza"],
-                   "tab strip: the order saved for next time")
-        app.tab_press("all", Ev(5))
-        app.tab_motion("all", Ev(500))
-        app.tab_release("all", Ev(500))
+        f += strip_checks(app, mirror)
+        m = Mouse(app)
+        m.press(app.tab_widgets["all"]["name"])
+        m.move(300, 0.5)
+        m.release(300)
+        app.clock = mirror.App.clock
         f += check(app.tab_keys()[0] == "all", "tab strip: All screens stays first")
         for k in range(8):
             app.new_tool_frame("zzmore%d" % k, "Make a picture (TI-89 Titanium)")
@@ -258,7 +400,7 @@ def app_checks():
         f += check(app.tab_window[0] == max(1, start - 1), "tab strip: ‹ scrolls")
         root.destroy()
     finally:
-        mirror.App.scan_loop = saved_scan
+        mirror.App.scan_loop, mirror.Mirror.check_driver = saved_scan, saved_driver
         wc.STORE = old_store
         shutil.rmtree(tmp, ignore_errors=True)
     return f

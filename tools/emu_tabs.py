@@ -44,6 +44,7 @@ CEMU_ASPECT = 0.64  # CEmu with just the calculator (screen above keypad): width
 CEMU_ID = "CalcSuite"
 CEMU_TITLE = r"^CEmu \| CalcSuite$"
 TIEMU_TITLE = r"^TiEmu \("  # "TiEmu (TI89t)"; its splash screen ("3.03") isn't it
+TIEMU_SPLASH = r"^\d+\.\d+[a-z]?$"  # TiEmu's splash (its version, "3.03"): hidden while it starts
 # CEmu 2.0's docks as their own windows (their titles): with just the calculator in the tab none
 # of them may stay on the desktop (EmuSession closes them, as their own close button does)
 CEMU_DOCK_TITLES = ("Variables", "Capture", "Settings", "Console", "State", "Control", "CPU Status",
@@ -78,6 +79,7 @@ def tiemu_size(w, h, skin):
 GUIDE = ("docs", "EMULATORS.md")
 GUIDE_PDF = "CalcSuite - PC copies (CEmu and TiEmu) guide.pdf"
 POLL_MS = 250
+STARTING_POLL_MS = 40
 STAGE_BG = "#050506"
 
 
@@ -586,8 +588,9 @@ class EmuTab(object):
         except Exception:
             log_error("watching the %s window" % self.name)
         finally:
-            if not self.gone:
-                self.frame.after(POLL_MS, self.loop)
+            if not self.gone:  # Quicker while it starts: its splash goes before it's seen
+                starting = self.session is not None and self.session.state == eh.STARTING
+                self.frame.after(STARTING_POLL_MS if starting else POLL_MS, self.loop)
 
     # ---- starting ----
     def start(self, fresh=None):
@@ -675,12 +678,23 @@ class EmuTab(object):
         # The screen alone: it fills the bezel's hole (whole zooms of 160 x 100, TiEmu rescales
         # itself to it); TiEmu's own skin: scaled to fit the stage
         self._launch(cmd, env, TIEMU_TITLE, "TiEmu is starting with your ROM...",
-                     sizer=(lambda w, h: tiemu_size(w, h, True)) if skin else (lambda w, h: (w, h)))
+                     sizer=(lambda w, h: tiemu_size(w, h, True)) if skin else (lambda w, h: (w, h)),
+                     stray_re=TIEMU_SPLASH, on_other=self.other_window)
 
-    def _launch(self, cmd, env, title_re, what, aspect=None, strays=(), sizer=None):
+    def other_window(self, title):
+        """The emulator showed a window of its own that isn't its splash (a question, a message):
+        it stays (it may need an answer); errors.log says which, so we learn about it"""
+        try:
+            raise RuntimeError("%s showed its own window %r beside the tab" % (self.name, title))
+        except RuntimeError:
+            log_error("the %s tab" % self.name)
+
+    def _launch(self, cmd, env, title_re, what, aspect=None, strays=(), sizer=None, stray_re=None,
+                on_other=None):
         self.session = eh.EmuSession(self.win, self.host_info, lambda: eh.popen_detached(cmd, env),
                                      title_re=title_re, on_change=self.changed, aspect=aspect,
-                                     strays=strays, sizer=sizer, keep_frame=self.slug == "ti84")
+                                     strays=strays, sizer=sizer, keep_frame=self.slug == "ti84",
+                                     stray_re=stray_re, on_other=on_other)
         self.message(what, [])
         self.session.start()
 
