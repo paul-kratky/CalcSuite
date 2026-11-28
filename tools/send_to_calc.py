@@ -36,7 +36,8 @@ HELP = {
         "  program has it open.\n"
         "  - Close TI-Nspire Student/Teacher Software and any Chrome tab running\n"
         "    TI-Nspire CX II Connect, then unplug and replug the handheld.\n"
-        "  - If it still fails: see README.md, 'One-time setup: USB driver'."),
+        "  - If it still fails: CalcSuite's Calculator info > Install the WinUSB driver...,\n"
+        "    or the user guide's Zadig steps (docs/USER_GUIDE.md, Get started)."),
     4: ("The handheld did not answer. It takes ONE USB connection per plug-in:\n"
         "  - Unplug it, wait 3 s, plug it back in, then run this again.\n"
         "  - Screen on, Home screen, no dialog open; close TI software / CX II Connect.\n"

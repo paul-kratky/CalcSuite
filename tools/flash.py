@@ -95,7 +95,8 @@ def main(argv):
         elif code == 2:
             print("      (No handheld connected right now.)")
         else:
-            print("      A TI device is on USB but cannot be opened (driver?): see README.")
+            print("      A TI device is on USB but cannot be opened (no WinUSB driver?): CalcSuite's\n"
+                  "      Calculator info > Install the WinUSB driver..., or the user guide's Zadig steps.")
         print("DRY RUN OK: %s" % tns)
         return 0
 

@@ -306,7 +306,10 @@ static int link_open(Link *l, int want) {
         if (r) {
             l->dev = NULL;
             printf("ERR the calculator is on USB but cannot be opened: %s%s\n", libusb_error_name(r),
-                   r == LIBUSB_ERROR_NOT_SUPPORTED ? " (it has no WinUSB driver: see the README)" : "");
+                   r == LIBUSB_ERROR_NOT_SUPPORTED
+                       ? " (it has no WinUSB driver: CalcSuite's Calculator info > Install the "
+                         "WinUSB driver..., or the user guide's Zadig steps)"
+                       : "");
             rc = 3;
         }
     }
@@ -1362,6 +1365,28 @@ static const char *clock_kind(Link *l, const unsigned char *d, uint32_t n) {
     return NULL;
 }
 
+/* The new clock in 12-hour mode (TI-84 Plus CE, bench 2026-11-28, OS 5.4.0): its hours field
+   reads back as the 12-hour clock shows it (1 to 12: 13:00 written reads 1), while a write takes
+   the hour of the day (0 to 23, as TILP writes it). */
+static int hour_12(int h) { return h % 12 == 0 ? 12 : h % 12; }
+static int hours_match(int wrote, int got, int fmt12) {
+    return got == wrote || (fmt12 && got >= 1 && got <= 12 && got == hour_12(wrote));
+}
+
+/* A 12-hour reading made the hour of the day from the classic count, when the calculator gives
+   that too and it agrees with the fields: 1 when *h is now the hour of the day, else 0 (*h stays
+   the 12-hour reading) */
+static int clock_hour_24(const unsigned char *d, uint32_t n, int y, int mo, int dd, int *h, int mi) {
+    unsigned sz = 0;
+    const unsigned char *v = param_value(d, n, PID_CLK_SECS_1997, &sz);
+    if (!v || sz != 4) return 0;
+    int cy, cmo, cd, ch, cmi, cs;
+    date_from_1997(be32(v), &cy, &cmo, &cd, &ch, &cmi, &cs);
+    if (cy != y || cmo != mo || cd != dd || cmi != mi || hour_12(ch) != *h) return 0;
+    *h = ch;
+    return 1;
+}
+
 /* "clock": INFO clock=classic|new on=0|1 date_fmt=1|2|3 (M/D/Y, D/M/Y, Y/M/D) time_fmt=12|24,
    then INFO clock_date=YYYY-MM-DD clock_time=hh:mm:ss */
 static int do_clock(Link *l) {
@@ -1391,7 +1416,7 @@ static int do_clock(Link *l) {
     int df_v = df && sz >= 1 ? (df[0] == 0 ? 3 : df[0]) : 0;
     const unsigned char *tf = param_value(d, n, PID_CLK_TIME_FMT, &sz);
     int tf_v = !tf || sz < 1 ? 0 : !strcmp(kind, "new") ? (tf[0] == 0x80 ? 12 : 24) : (tf[0] ? 24 : 12);
-    int y = 0, mo = 0, dd = 0, h = 0, mi = 0, s = 0, ok = 0;
+    int y = 0, mo = 0, dd = 0, h = 0, mi = 0, s = 0, ok = 0, ampm = 1;
     if (!strcmp(kind, "classic")) {
         const unsigned char *v = param_value(d, n, PID_CLK_SECS_1997, &sz);
         if (v && sz == 4) {
@@ -1408,9 +1433,11 @@ static int do_clock(Link *l) {
             if (!v || sz != (i == 0 ? 2u : 1u)) ok = 0;
             else *out[i] = i == 0 ? (v[0] << 8) | v[1] : v[0];
         }
+        if (ok && tf_v == 12) ampm = clock_hour_24(d, n, y, mo, dd, &h, mi);
     }
     free(d);
     printf("INFO clock=%s on=%d date_fmt=%d time_fmt=%d\n", kind, on_v, df_v, tf_v);
+    if (!ampm) printf("INFO clock_hour12=1\n"); /* The hour as a 12-hour clock shows it: AM or PM not known */
     if (!ok) {
         printf("ERR clock: the calculator didn't send its time\n");
         return 4;
@@ -1435,13 +1462,16 @@ static int param_set(Link *l, unsigned id, const unsigned char *v, unsigned size
     return expect_ack(l, "setclock");
 }
 
-/* The new clock's six fields (year, month, day, hours, minutes, seconds); -1 for one missing */
-static int read_clock_fields(Link *l, int cur[6]) {
-    static const uint16_t all[6] = {PID_CLK_YEAR, PID_CLK_MONTH, PID_CLK_DAY, PID_CLK_HOURS,
-                                    PID_CLK_MINUTES, PID_CLK_SECONDS};
+/* The new clock's six fields (year, month, day, hours, minutes, seconds); -1 for one missing.
+   *fmt12: 0 for a 24-hour clock; 1 for a 12-hour one, its hours read 1 to 12 (AM or PM not
+   known); 2 for a 12-hour one whose hours the classic count made the hour of the day. */
+static int read_clock_fields(Link *l, int cur[6], int *fmt12) {
+    static const uint16_t all[8] = {PID_CLK_YEAR, PID_CLK_MONTH, PID_CLK_DAY, PID_CLK_HOURS,
+                                    PID_CLK_MINUTES, PID_CLK_SECONDS, PID_CLK_TIME_FMT,
+                                    PID_CLK_SECS_1997};
     unsigned char *a = NULL;
     uint32_t n = 0;
-    if (param_request(l, all, 6, &a, &n)) {
+    if (param_request(l, all, 8, &a, &n)) {
         printf("ERR setclock: no answer\n");
         return 4;
     }
@@ -1450,6 +1480,11 @@ static int read_clock_fields(Link *l, int cur[6]) {
         const unsigned char *v = param_value(a, n, all[i], &sz);
         cur[i] = !v ? -1 : sz == 2 ? (v[0] << 8) | v[1] : v[0];
     }
+    unsigned sz = 0;
+    const unsigned char *tf = param_value(a, n, PID_CLK_TIME_FMT, &sz);
+    *fmt12 = tf && sz >= 1 && tf[0] == 0x80; /* libticalcs: 0x80 = 12-hour, 0x81 = 24-hour */
+    if (*fmt12 && cur[3] >= 0 && clock_hour_24(a, n, cur[0], cur[1], cur[2], &cur[3], cur[4]))
+        *fmt12 = 2;
     free(a);
     return 0;
 }
@@ -1463,7 +1498,7 @@ static int read_clock_fields(Link *l, int cur[6]) {
 /* One field of the new clock written, then read back until it shows. seconds: the field is
    the seconds, which may have moved on by up to two meanwhile. 0, or the exit code after
    printing ERR (a field that never lands stops the set: nothing is written over it). */
-static int clock_write_field(Link *l, uint16_t id, int value, int seconds) {
+static int clock_write_field(Link *l, uint16_t id, int value, int seconds, int fmt12) {
     unsigned char v[2];
     unsigned size = 1;
     if (id == PID_CLK_YEAR) {
@@ -1489,11 +1524,15 @@ static int clock_write_field(Link *l, uint16_t id, int value, int seconds) {
         g = !got || sz != size ? -1 : size == 2 ? (got[0] << 8) | got[1] : got[0];
         free(a);
         if (g == value) return 0;
+        if (id == PID_CLK_HOURS && hours_match(value, g, fmt12)) return 0; /* 12-hour: 13 reads 1 */
         if (seconds && g >= 0 && (g == (value + 1) % 60 || g == (value + 2) % 60)) return 0;
         sleep_ms(CLK_RECHECK_MS);
     }
-    printf("ERR setclock: the calculator's clock didn't take field 0x%04x (wrote %d, it reads %d); "
-           "nothing more was written\n", (unsigned)id, value, g);
+    static const char *const what[6] = {"seconds", "minutes", "hours", "day", "month", "year"};
+    printf("ERR setclock: the calculator's clock didn't take the %s (wrote %d, it reads %d%s); "
+           "nothing more was written\n",
+           id >= PID_CLK_SECONDS && id <= PID_CLK_YEAR ? what[id - PID_CLK_SECONDS] : "field", value,
+           g, fmt12 ? ", 12-hour clock" : "");
     return 4;
 }
 
@@ -1557,37 +1596,44 @@ static int do_setclock(Link *l, const char *arg) {
     static const uint16_t ids[6] = {PID_CLK_YEAR, PID_CLK_MONTH, PID_CLK_DAY, PID_CLK_HOURS,
                                     PID_CLK_MINUTES, PID_CLK_SECONDS};
     const unsigned long long t0 = now_ms();
-    int cur[6];
-    if (read_clock_fields(l, cur)) return 4; /* What already matches (the date, mostly) stays */
+    int cur[6], fmt12 = 0;
+    if (read_clock_fields(l, cur, &fmt12)) return 4; /* What already matches (the date, mostly) stays */
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < 6; i++) {
             /* The seconds go one ahead: the clock stands still until the write lands */
             uint32_t t = target + (uint32_t)((now_ms() - t0) / 1000) + (i == 5);
             int f[6];
             date_from_1997(t, &f[0], &f[1], &f[2], &f[3], &f[4], &f[5]);
-            if (i < 5 && cur[i] == f[i]) continue; /* Each field written costs about 1.5 s */
+            /* Each field written costs about 1.5 s. A 12-hour clock's hour that doesn't say AM
+               or PM (fmt12 1) is written even when it reads the same: it may be 12 hours off */
+            if (i < 5 && cur[i] == f[i] && !(i == 3 && fmt12 == 1)) continue;
             if (i <= 1) { /* The year or month changes: the day must stay valid meanwhile */
                 int ny = i == 0 ? f[0] : cur[0], nm = i == 0 ? cur[1] : f[1];
                 if (ny >= 1997 && nm >= 1 && nm <= 12 && cur[2] > month_days(ny, nm)) {
-                    int r = clock_write_field(l, PID_CLK_DAY, 1, 0);
+                    int r = clock_write_field(l, PID_CLK_DAY, 1, 0, fmt12);
                     if (r) return r;
                     cur[2] = 1;
                 }
             }
-            int r = clock_write_field(l, ids[i], f[i], i == 5);
+            int r = clock_write_field(l, ids[i], f[i], i == 5, fmt12);
             if (r) return r;
             cur[i] = f[i];
         }
         /* All six read back together: right unless a minute (or hour...) turned over */
-        if (read_clock_fields(l, cur)) return 4;
+        if (read_clock_fields(l, cur, &fmt12)) return 4;
         uint32_t want = target + (uint32_t)((now_ms() - t0) / 1000);
+        int wy, wmo, wd, wh, wmi, ws;
+        date_from_1997(want, &wy, &wmo, &wd, &wh, &wmi, &ws);
+        /* A 12-hour reading of the hour just written is that hour (AM or PM as it was written) */
+        if (fmt12 == 1 && cur[3] >= 1 && cur[3] <= 12 && cur[3] == hour_12(wh)) cur[3] = wh;
         if (cur[0] >= 1997 && cur[1] >= 1 && cur[1] <= 12 && cur[2] >= 1 && cur[2] <= 31 &&
             cur[3] >= 0 && cur[4] >= 0 && cur[5] >= 0) {
             uint32_t have = secs_since_1997(cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]);
             long diff = (long)have - (long)want;
             if (diff >= -2 && diff <= 2) {
-                printf("OK clock set to %04d-%02d-%02d %02d:%02d:%02d (new clock, %ld s off)\n",
-                       cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], diff);
+                printf("OK clock set to %04d-%02d-%02d %02d:%02d:%02d (new clock%s, %ld s off)\n",
+                       cur[0], cur[1], cur[2], cur[3], cur[4], cur[5],
+                       fmt12 ? ", 12-hour display" : "", diff);
                 return 0;
             }
         }

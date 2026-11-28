@@ -326,8 +326,16 @@ class Mirror(object):
                     merged.append(("keys " + line[4:], note, None, None))
                 else:
                     merged.append((line, note, done, progress))
+            home_89 = None  # The 89 takes files only on its Home screen: looked at once a batch
             for k, (line, note, done, progress) in enumerate(merged):
-                code, lines = self.session.cmd(line, progress)
+                if line.startswith("send ") and self.calc.slug == "ti89" and home_89 is not True:
+                    home_89 = self.home_89_first()
+                if line.startswith("send ") and home_89 is False:
+                    code, lines = send_ti.NOT_HOME_89, ["ERR " + send_ti.NOT_HOME_TEXT]
+                else:
+                    code, lines = self.session.cmd(line, progress)
+                if line.startswith(("key", "home", "exec")):
+                    home_89 = None  # The screen may have moved: look again before a send
                 if note:
                     ok = [l for l in lines if l.startswith(("OK", "ERR"))]
                     self.set_status("%s: %s" % (note, ok[-1] if ok else "exit %d" % code))
@@ -480,6 +488,20 @@ class Mirror(object):
             if self.fast_misses >= FAST_MISSES_WARN:
                 self.set_status("Fast mode is back")
             self.fast_misses = 0
+
+    def home_89_first(self):
+        """Link thread: before a send to the TI-89 Titanium, its Home screen (it doesn't take
+        files on the Graph screen or in the other apps). True when it's there (or was taken
+        there), False when it couldn't be, None when its screen can't be read (sent anyway)."""
+        try:
+            ok, how = send_ti.home_89(self.session.cmd, os.path.dirname(self.frame_path))
+        except Exception:  # The check must never stop a send by itself
+            log_error("looking at the 89's screen before a send")
+            return None
+        if ok and how:
+            self.set_status("The 89 wasn't on its Home screen: CalcSuite pressed %s, then sent" %
+                            ", then ".join(how))
+        return ok
 
     def link_dead(self):
         s = self.session

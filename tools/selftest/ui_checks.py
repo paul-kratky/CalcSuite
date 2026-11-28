@@ -356,7 +356,8 @@ def get_all_checks():
                "Get all: an unknown OS gets a note, not a warning")
     cedit = next(i for i in send84 if i["id"] == "ce-cedit")
     f += check(("note", "uses ce-clibs (in this set)") in pl.item_flags(cedit, "ti84", "5.4.0", 1, ids84)
-               and ("warn", "needs ce-clibs (likely)") in pl.item_flags(cedit, "ti84", "5.4.0", 1, set()),
+               and any(l == "warn" and t.startswith("needs ce-clibs (the CE C libraries")
+                       for l, t in pl.item_flags(cedit, "ti84", "5.4.0", 1, set())),
                "Get all: a dependency in the set is fine, one outside it is a warning")
     lib = next(i for i in pl.get_all_plan(items, "nspire")[0] if i["id"] == "nsp-mathlib")
     f += check(any("Refresh Libraries" in t for _l, t in pl.item_flags(lib, "nspire", None, 10)),

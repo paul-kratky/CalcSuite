@@ -5,7 +5,8 @@
   "notes": [
    "action: download = CalcSuite downloads it on a click and sends 'send' (zip member patterns, lower case, fnmatch; Nspire: the folder it goes to); page = open info_url in the browser; ti_page = TI's page (its licence), never downloaded by CalcSuite.",
    "verified: false means the entry came from a directory listing: its file names were not checked.",
-   "section: the group the item is listed under in Get programs (Games, Electrical, Mechanical, Chemistry, Physics, Math, Computer engineering, Utilities); category is the finer label."
+   "section: the group the item is listed under in Get programs (Games, Electrical, Mechanical, Chemistry, Physics, Math, Computer engineering, Utilities); category is the finer label.",
+   "needs_libs: {library: oldest version} a TI-84 Plus CE program needs (0 = any), from its LibLoad table (tools/program_library.py reads it again from the files); provides: what a library item brings; sha256: the pinned download's hash; run: how to start it, when the plain way (PRGM / name()) isn't it."
   ],
   "updated": "2026-11-28"
  },
@@ -25,8 +26,10 @@
    "size": "71,664 B zip",
    "os_notes": "ASM. Runs directly on OS 5.4.0 (run prgmCESIUM once to install). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
-   "dependencies": [],
-   "special_handling": "Pick the language file (english/dutch/french/italian/turkish). The user runs it once on the calculator to install.",
+   "dependencies": [
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
+   ],
+   "special_handling": "Pick the language file (english/dutch/french/italian/turkish). The user runs it once on the calculator to install. Uses the CE C libraries (USB drivers): CalcSuite sends them first when needed.",
    "verified": true,
    "official": false,
    "archive": true,
@@ -37,7 +40,14 @@
      "cesium_english*.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "USBDRVCE": 0,
+    "MSDDRVCE": 0,
+    "FATDRVCE": 0
+   },
+   "run": "PRGM, pick CESIUM, ENTER, ENTER once: it installs itself (then ON+PRGM opens it)"
   },
   {
    "id": "ce-clibs",
@@ -46,16 +56,16 @@
    "category": "General / dependency",
    "section": "Utilities",
    "author": "CE-Programming (mateoconlechuga et al.)",
-   "license": "not shown on release page (check repo LICENSE)",
+   "license": "BSD-2-Clause (CE-Programming/libraries; LibLoad itself LGPL-3.0-or-later; downloaded from GitHub on a click, never shipped with CalcSuite)",
    "source_site": "GitHub (CE-Programming/libraries)",
-   "info_url": "https://github.com/CE-Programming/libraries/releases/latest",
+   "info_url": "https://github.com/CE-Programming/libraries/releases/tag/v15.0",
    "download_url": "https://github.com/CE-Programming/libraries/releases/download/v15.0/clibs.8xg",
    "alt_download_url": null,
-   "size": "not stated (tens of KB)",
+   "size": "37,540 B group (10 AppVars, archived)",
    "os_notes": "Libraries themselves work on any CE OS. The programs that use them need ASM (5.4.0 ok; 5.5+ needs arTIfiCE).",
    "needs_asm": false,
    "dependencies": [],
-   "special_handling": "Offer to install automatically when a picked item lists clibs as a dependency. Resolve 'latest' through the GitHub API instead of pinning v15.0.",
+   "special_handling": "Pinned to the v15.0 release (2026-05-01) and its SHA-256; CalcSuite offers it by itself when a program needs a library the calculator lacks or has too old. It replaces older copies of the same libraries.",
    "verified": true,
    "official": false,
    "archive": false,
@@ -66,7 +76,57 @@
      "clibs.8xg",
      null
     ]
-   ]
+   ],
+   "short": "the CE C libraries",
+   "sha256": "450bdefb41fe263f8d2d161b7cf431bbf99711f2ef78f02f796d530ed12dfbf0",
+   "provides": {
+    "LibLoad": 41,
+    "GRAPHX": 14,
+    "FONTLIBC": 2,
+    "KEYPADC": 2,
+    "FILEIOC": 8,
+    "USBDRVCE": 0,
+    "SRLDRVCE": 0,
+    "MSDDRVCE": 1,
+    "FATDRVCE": 3,
+    "LCDDRVCE": 0
+   },
+   "run": "nothing to run: C programs (games, Cesium...) find the libraries by themselves"
+  },
+  {
+   "id": "ce-capnhook",
+   "name": "capnhook v1.1 (hook library)",
+   "short": "capnhook",
+   "description": "A library that lets several programs share the calculator's hooks; COMMAS needs it. Install once.",
+   "category": "General / dependency",
+   "section": "Utilities",
+   "author": "commandblockguy",
+   "license": "MIT",
+   "source_site": "GitHub (commandblockguy/capnhook)",
+   "info_url": "https://github.com/commandblockguy/capnhook/releases/tag/v1.1",
+   "download_url": "https://github.com/commandblockguy/capnhook/releases/download/v1.1/capnhook.8xv",
+   "alt_download_url": null,
+   "size": "4,142 B AppVar",
+   "sha256": "08ccfae9186cfb999bf8c2bc8b6b62ae8b3a6a005f9274ffb79d5794f7ec2433",
+   "os_notes": "Any CE OS; the programs that use it need ASM (5.4.0 ok; 5.5+ needs arTIfiCE).",
+   "needs_asm": false,
+   "dependencies": [],
+   "special_handling": "Pinned to v1.1 and its SHA-256; CalcSuite offers it when a program needs it.",
+   "verified": true,
+   "official": false,
+   "archive": false,
+   "calculator": "ti84",
+   "action": "download",
+   "send": [
+    [
+     "capnhook.8xv",
+     null
+    ]
+   ],
+   "provides": {
+    "CAPNHOOK": 1
+   },
+   "run": "nothing to run: programs that need it find it by themselves"
   },
   {
    "id": "ce-khicas",
@@ -146,7 +206,7 @@
    "os_notes": "ASM/C: works on 5.4.0; 5.5+ needs arTIfiCE.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (likely; C toolchain program)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "Send all three calculator files. Skip the src/ folder.",
    "verified": true,
@@ -167,7 +227,12 @@
      "drsans.8xv",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0,
+    "FONTLIBC": 0
+   }
   },
   {
    "id": "ce-logice",
@@ -185,7 +250,7 @@
    "os_notes": "C program: runs on 5.4.0. The README says 5.5.1+ needs arTIfiCE plus a shell.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (required per README)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "Send only bin/LOGiCE.8xp (ignore .bin/.map/obj).",
    "verified": true,
@@ -198,7 +263,12 @@
      "bin/logice.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0,
+    "FILEIOC": 0
+   }
   },
   {
    "id": "ce-graph3ce",
@@ -216,7 +286,7 @@
    "os_notes": "ASM/C: 5.4.0 ok; 5.5+ needs arTIfiCE. Marked beta.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (likely)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "Inspect the zip at runtime and send every .8xp/.8xv.",
    "verified": false,
@@ -233,7 +303,12 @@
      "*.8xv",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0,
+    "FILEIOC": 0
+   }
   },
   {
    "id": "ce-complexmath",
@@ -445,7 +520,7 @@
    "os_notes": "ASM: 5.4.0 ok; 5.5+ arTIfiCE.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (likely)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "Inspect the zip; send only .8x* files.",
    "verified": false,
@@ -462,7 +537,12 @@
      "*.8xv",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "FONTLIBC": 0,
+    "FILEIOC": 0
+   }
   },
   {
    "id": "89-cst",
@@ -713,7 +793,9 @@
    "size": "235k / 257k zip",
    "os_notes": "BASIC.",
    "needs_asm": false,
-   "dependencies": [],
+   "dependencies": [
+    "copyto_h (an assembly helper, in the same download: sent with it)"
+   ],
    "special_handling": "Two separate downloads; offer both.",
    "verified": false,
    "official": false,
@@ -752,6 +834,10 @@
     [
      "*.89l",
      null
+    ],
+    [
+     "*.89z",
+     null
     ]
    ]
   },
@@ -770,7 +856,9 @@
    "size": "18k zip",
    "os_notes": "BASIC.",
    "needs_asm": false,
-   "dependencies": [],
+   "dependencies": [
+    "FLIB and FLIB2 (assembly helpers, in the same download: sent with it)"
+   ],
    "special_handling": "",
    "verified": false,
    "official": false,
@@ -808,6 +896,10 @@
     ],
     [
      "*.89l",
+     null
+    ],
+    [
+     "*.89z",
      null
     ]
    ]
@@ -884,13 +976,15 @@
    "size": "786k zip",
    "os_notes": "BASIC.",
    "needs_asm": false,
-   "dependencies": [],
-   "special_handling": "Large: check memory first.",
+   "dependencies": [
+    "Flib, Flib2 and Hail (assembly libraries, in the download)"
+   ],
+   "special_handling": "Its programs are Voyage 200 files (.v2p): only two of them are TI-89 files, so CalcSuite doesn't send it. Its page has the details.",
    "verified": false,
    "official": false,
    "archive": true,
    "calculator": "ti89",
-   "action": "download",
+   "action": "page",
    "send": [
     [
      "*.89p",
@@ -941,7 +1035,9 @@
    "size": "64k zip",
    "os_notes": "BASIC.",
    "needs_asm": false,
-   "dependencies": [],
+   "dependencies": [
+    "copyto_h (an assembly helper, in the same download: sent with it)"
+   ],
    "special_handling": "",
    "verified": false,
    "official": false,
@@ -979,6 +1075,10 @@
     ],
     [
      "*.89l",
+     null
+    ],
+    [
+     "*.89z",
      null
     ]
    ]
@@ -1684,7 +1784,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "",
    "verified": true,
@@ -1697,7 +1797,13 @@
      "oiram/*.8x?",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0,
+    "KEYPADC": 0,
+    "FILEIOC": 0
+   }
   },
   {
    "id": "ce-pacman",
@@ -1726,7 +1832,8 @@
      "pacman.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {}
   },
   {
    "id": "ce-celeste",
@@ -1744,7 +1851,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "",
    "verified": true,
@@ -1757,7 +1864,12 @@
      "celeste.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0,
+    "FONTLIBC": 0
+   }
   },
   {
    "id": "ce-tetrica",
@@ -1786,7 +1898,9 @@
      "*.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {},
+   "run": "PRGM, pick ATETRIS, ENTER, ENTER (ATETRIS and TETRICA stay in RAM)"
   },
   {
    "id": "ce-2048",
@@ -1804,7 +1918,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "",
    "verified": true,
@@ -1817,7 +1931,12 @@
      "ce2048.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 0,
+    "GRAPHX": 7,
+    "FILEIOC": 3
+   }
   },
   {
    "id": "ce-blockdude",
@@ -1835,7 +1954,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "",
    "verified": true,
@@ -1848,7 +1967,12 @@
      "blokdude.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0,
+    "FILEIOC": 0
+   }
   },
   {
    "id": "ce-wordle",
@@ -1866,7 +1990,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "Set the calculator's clock first (it picks the word of the day from the date).",
    "verified": true,
@@ -1883,7 +2007,11 @@
      "words.8xv",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0
+   }
   },
   {
    "id": "ce-chess",
@@ -1901,7 +2029,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "",
    "verified": true,
@@ -1914,7 +2042,12 @@
      "chessce/chess.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 0,
+    "GRAPHX": 2,
+    "FILEIOC": 2
+   }
   },
   {
    "id": "ce-chemhelper",
@@ -2030,7 +2163,8 @@
      "*.8xp",
      null
     ]
-   ]
+   ],
+   "run": "PRGM, pick FORCDVIB, ENTER, ENTER (it calls the other three)"
   },
   {
    "id": "ce-triangle",
@@ -2048,7 +2182,7 @@
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
    "dependencies": [
-    "ce-clibs (needs the CE C libraries)"
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)"
    ],
    "special_handling": "",
    "verified": true,
@@ -2061,7 +2195,11 @@
      "triangle.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 41,
+    "GRAPHX": 0
+   }
   },
   {
    "id": "ce-newton",
@@ -2136,7 +2274,10 @@
    "size": "3,197 B zip",
    "os_notes": "ASM/C. Runs directly on OS 5.4.0 (from the prgm menu, or Asm( on older OSes). On OS 5.5+ it needs arTIfiCE first.",
    "needs_asm": true,
-   "dependencies": [],
+   "dependencies": [
+    "ce-clibs (the CE C libraries: CalcSuite sends them when the calculator lacks them)",
+    "ce-capnhook (CalcSuite sends it when the calculator lacks it)"
+   ],
    "special_handling": "Run COMMAS, SPACES or DOTS once to pick the separator.",
    "verified": true,
    "official": false,
@@ -2148,7 +2289,14 @@
      "*.8xp",
      null
     ]
-   ]
+   ],
+   "needs_libs": {
+    "LibLoad": 0,
+    "FILEIOC": 7,
+    "USBDRVCE": 0,
+    "CAPNHOOK": 1
+   },
+   "run": "PRGM, pick COMMAS (or SPACES, DOTS), ENTER, ENTER; run it again to turn it off"
   },
   {
    "id": "89-tichess",
@@ -2166,7 +2314,7 @@
    "os_notes": "Nostub ASM (no kernel), with TI-89 Titanium support.",
    "needs_asm": false,
    "dependencies": [],
-   "special_handling": "Start it with ticstart (the Titanium launcher is sent).",
+   "special_handling": "Start it with ticstart (the Titanium launcher is sent). Packed (ppg): its launcher is sent with it, no kernel needed.",
    "verified": true,
    "official": false,
    "archive": true,
@@ -2185,7 +2333,8 @@
      "bin89/puzzles0.89y",
      null
     ]
-   ]
+   ],
+   "run": "on the Home screen type ticstart() and press ENTER"
   },
   {
    "id": "89-blockdude",
@@ -2232,7 +2381,7 @@
    "os_notes": "Nostub ASM (no kernel), with TI-89 Titanium support.",
    "needs_asm": false,
    "dependencies": [],
-   "special_handling": "",
+   "special_handling": "Packed (ppg): its launcher is sent with it, no kernel needed.",
    "verified": true,
    "official": false,
    "archive": true,
@@ -2294,7 +2443,7 @@
    "os_notes": "Nostub ASM (no kernel), with TI-89 Titanium support.",
    "needs_asm": false,
    "dependencies": [],
-   "special_handling": "",
+   "special_handling": "Packed (ppg): its launcher is sent with it, no kernel needed.",
    "verified": true,
    "official": false,
    "archive": true,
@@ -2327,7 +2476,7 @@
    "os_notes": "Nostub ASM; the author says it runs on the Titanium unpatched.",
    "needs_asm": false,
    "dependencies": [],
-   "special_handling": "",
+   "special_handling": "Packed (ppg): its launcher is sent with it, no kernel needed.",
    "verified": true,
    "official": false,
    "archive": true,
@@ -2360,7 +2509,7 @@
    "os_notes": "Nostub ASM (no kernel), with TI-89 Titanium support.",
    "needs_asm": false,
    "dependencies": [],
-   "special_handling": "",
+   "special_handling": "Packed (ppg): its launcher is sent with it, no kernel needed.",
    "verified": true,
    "official": false,
    "archive": true,
@@ -2462,7 +2611,8 @@
      "*.89p",
      null
     ]
-   ]
+   ],
+   "run": "on the Home screen type s_vn\\elv() and press ENTER"
   },
   {
    "id": "89-cpcalc",
@@ -2549,7 +2699,8 @@
      "*.89p",
      null
     ]
-   ]
+   ],
+   "run": "on the Home screen type setcons() and press ENTER once (it makes the constants)"
   },
   {
    "id": "89-motion3d",
