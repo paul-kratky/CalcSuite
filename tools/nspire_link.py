@@ -171,11 +171,16 @@ def ppm_to_png(ppm_path, png_path, scale=1):
     import zlib
     with open(ppm_path, "rb") as f:
         data = f.read()
-    parts = data.split(None, 4)
-    if len(parts) < 5 or parts[0] != b"P6":
+    import re
+    # The pixels start one byte after the header's last number (split() would also eat pixel
+    # bytes that look like spaces, shifting the picture)
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+(\d+)\s", data)
+    if not m:
         raise ValueError("not a P6 PPM: %s" % ppm_path)
-    w, h = int(parts[1]), int(parts[2])
-    px = parts[4][:w * h * 3]
+    w, h = int(m.group(1)), int(m.group(2))
+    px = data[m.end():m.end() + w * h * 3]
+    if len(px) < w * h * 3:
+        raise ValueError("a PPM cut short: %s" % ppm_path)
     rows = []
     for y in range(h):
         row = px[y * w * 3:(y + 1) * w * 3]

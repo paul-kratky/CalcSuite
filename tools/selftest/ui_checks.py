@@ -92,9 +92,9 @@ def key_checks():
     for calc in cm.CALCS:
         groups = calc.key_groups()
         shown = [k for _g, rows in groups for _pc, _c, k in rows if k]
-        want = [k for k in calc.tk_keys if k != "KP_Enter"]
+        want = [k for k in calc.tk_keys if k != "KP_Enter"] + list(calc.shift_keys)
         f += check(sorted(shown) == sorted(want) and len(shown) == len(set(shown)),
-                   "Keys panel (%s): every PC key once, from tk_keys" % calc.slug)
+                   "Keys panel (%s): every PC key once, from tk_keys (and Shift+ shortcuts)" % calc.slug)
         f += check([g for g, _r in groups][-1] == "Mouse" and
                    all(calc.code_for(n) is not None for names in calc.tk_keys.values() for n in names),
                    "Keys panel (%s): a Mouse group; every key name has a code" % calc.slug)

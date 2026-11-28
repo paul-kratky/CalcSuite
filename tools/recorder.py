@@ -91,18 +91,31 @@ def download_ffmpeg(progress=None, timeout=30):
 def read_ppm(path):
     with open(path, "rb") as f:
         data = f.read()
-    parts = data.split(None, 4)
-    if len(parts) < 5 or parts[0] != b"P6":
+    w, h, start = ppm_header(data)
+    rgb = data[start:start + w * h * 3]
+    if len(rgb) < w * h * 3:
+        raise ValueError("a PPM cut short (%d of %d bytes)" % (len(rgb), w * h * 3))
+    return w, h, rgb
+
+
+def ppm_header(data):
+    """A P6 PPM's (width, height, where the pixels start). The pixels start one byte after the
+    header's last number: split() would also eat pixel bytes that look like spaces (0x09-0x0d,
+    0x20), shifting the whole picture."""
+    import re
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+(\d+)\s", data)
+    if not m:
         raise ValueError("not a P6 PPM")
-    w, h = int(parts[1]), int(parts[2])
-    return w, h, parts[4][:w * h * 3]
+    return int(m.group(1)), int(m.group(2)), m.end()
 
 
 class Recorder(object):
-    def __init__(self, scale=2, transform=None):
+    def __init__(self, scale=2, transform=None, gif_scale=None):
         """transform(w, h, rgb) -> (w, h, rgb) changes each frame as it arrives (key_strip's
-        Burner adds the key-press strip)"""
+        Burner adds the key-press strip). scale: the MP4's whole-number enlargement (ffmpeg,
+        nearest neighbour); gif_scale: the GIF's (its encoder is plain Python), default scale."""
         self.scale = scale
+        self.gif_scale = gif_scale or scale
         self.transform = transform
         self.frames = []   # (seconds since the start, rgb bytes)
         self.size = None
@@ -208,7 +221,7 @@ class Recorder(object):
             index[c] = bi
             return bi
 
-        s = self.scale
+        s = self.gif_scale
         with open(out, "wb") as f:
             f.write(b"GIF89a" + struct.pack("<HHBBB", w * s, h * s, 0xF7, 0, 0) + b"".join(colours))
             f.write(b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00")  # Loops for ever

@@ -59,10 +59,48 @@ class Calc(object):
     extra_keys = ()   # (group, PC key text, calculator key text) rows not in tk_keys
     SYMBOLS = ()      # (symbol, what it is, key names / codes or None, nearest or note)
     PASTE = {}        # A Unicode character -> key names / codes (beyond code_for)
+    shift_keys = {}   # "Shift+<keysym>" -> key names: PC shortcuts with Shift (Shift+Esc = QUIT)
+    # The Keys panel's calculator keys (clicked with the mouse: no F-row needed): the sticky
+    # modifiers [(label, modifier)], the keys (key names), and what a modifier makes of a key
+    PAD_MODS = ()
+    PAD_KEYS = ()
+    MODIFIED = {}     # modifier -> {key name: the key name it becomes}
 
     @classmethod
     def code_for(cls, name):
         raise NotImplementedError
+
+    @classmethod
+    def modified(cls, mod, name):
+        """A sticky modifier (2nd, alpha, diamond, ctrl, shift) and the next key -> the key
+        name pressed, or None when the calculator has no such combination over the link"""
+        if not isinstance(name, str):
+            return None
+        out = cls.MODIFIED.get(mod, {}).get(name)
+        if out is None and mod in ("shift", "alpha") and len(name) == 1 and name.isalpha():
+            out = name.upper() if mod == "shift" or cls.slug == "ti84" else name
+        if out is None and mod == "ctrl" and cls.code_for("ctrl+" + name.lower()) is not None:
+            out = "ctrl+" + name.lower()
+        return out if out is not None and cls.code_for(out) is not None else None
+
+    @classmethod
+    def pad_tip(cls, name):
+        """A calculator key's tooltip in the Keys panel: 'Click to press MODE (2nd: QUIT)'"""
+        extra = []
+        for label, mod in cls.PAD_MODS:
+            if name in cls.MODIFIED.get(mod, {}):
+                lab = cls.calc_label(cls.MODIFIED[mod][name])
+                for lead in (label + " ", label):  # '2nd: QUIT', not '2nd: 2nd QUIT'
+                    if lab.startswith(lead):
+                        lab = lab[len(lead):]
+                        break
+                extra.append("%s: %s" % (label, lab))
+        return "Click to press %s%s" % (cls.calc_label(name), " (%s)" % ", ".join(extra) if extra else "")
+
+    @classmethod
+    def keys_for_keysym(cls, keysym):
+        """The key names a Keys panel row presses (its keysym: 'F5', 'Shift+Escape'), or None"""
+        return cls.shift_keys.get(keysym) or cls.tk_keys.get(keysym)
 
     @classmethod
     def resolve(cls, item):
@@ -109,6 +147,8 @@ class Calc(object):
             group = ("Top row" if keysym in cls.top_row else
                      "Menus" if keysym in cls.menus else "Editing")
             groups[group].append((pc_label(keysym), cls.keys_label(names), keysym))
+        for keysym, names in cls.shift_keys.items():
+            groups["Menus"].append(("Shift+" + pc_label(keysym[6:]), cls.keys_label(names), keysym))
         for group, pc, calc in cls.extra_keys:
             groups[group].append((pc, calc, None))
         groups["Editing"] += [("Ctrl+V", "types the PC's clipboard text", None),
@@ -128,7 +168,9 @@ class Calc(object):
     @classmethod
     def describe_press(cls, keysym, char, names):
         """'F5 -> GRAPH' for the Last key line"""
-        pc = pc_label(keysym) if keysym in cls.tk_keys or keysym in PC_LABEL else (char or keysym)
+        if keysym in cls.shift_keys:
+            return "Shift+%s → %s" % (pc_label(keysym[6:]), cls.keys_label(names))
+        pc =pc_label(keysym) if keysym in cls.tk_keys or keysym in PC_LABEL else (char or keysym)
         return "%s → %s" % (pc, cls.keys_label(names))
 
     @classmethod
@@ -271,8 +313,14 @@ class Nspire(Calc):
                   "var": "var", "click": "click", "ctrl+menu": "ctrl menu",
                   "ctrl+w": "ctrl W", "ctrl+left": "ctrl ←", "ctrl+right": "ctrl →",
                   "pi": "π", "square": "x²", "neg": "(-)", "ee": "EE",
-                  "ctrl+square": "ctrl x²", "ctrl+var": "ctrl var"}
+                  "ctrl+square": "ctrl x²", "ctrl+var": "ctrl var", "ctrl+esc": "ctrl esc",
+                  "ctrl+home": "ctrl home", "ctrl+tab": "ctrl tab", "ctrl+enter": "ctrl enter",
+                  "ctrl+catalog": "ctrl catalog"}
     menus = ("F1", "F2", "F3", "F4", "F5")
+    PAD_MODS = (("ctrl", "ctrl"), ("shift", "shift"))
+    PAD_KEYS = ("esc", "home", "menu", "doc", "tab", "enter", "catalog", "var")
+    # ctrl + a key: its "ctrl+..." code where there is one (modified()); shift: capitals
+    MODIFIED = {"ctrl": {}, "shift": {}}
     double_click, right_click, middle_click = "enter", "ctrl+menu", "menu"
     click_help = (("Click", "click (the X: close the document; page tabs: next page)"),)
     extra_keys = (("Editing", "Ctrl+letter", "ctrl+letter"),
@@ -518,9 +566,19 @@ class Ti84(Calc):
         "F11": ["stat"], "F12": ["quit"],
     }
     key_labels = {"left": "←", "right": "→", "up": "↑", "down": "↓",
-                  "quit": "2nd QUIT"}
+                  "quit": "2nd QUIT", "statplot": "STAT PLOT", "ins": "INS"}
     top_row = ("F1", "F2", "F3", "F4", "F5")
     menus = ("F6", "F7", "F8", "F9", "F10", "F11", "F12")
+    shift_keys = {"Shift+Escape": ["quit"]}  # Esc is CLEAR; Shift+Esc leaves any screen
+    PAD_MODS = (("2nd", "2nd"), ("alpha", "alpha"))
+    PAD_KEYS = ("quit", "clear", "mode", "y=", "window", "zoom", "trace", "graph", "math",
+                "apps", "prgm", "vars", "stat", "enter")
+    # The 2nd labels above these keys (TI-84 Plus CE); alpha: the letters (A B C on MATH APPS
+    # PRGM; type the others on the PC keyboard)
+    MODIFIED = {"2nd": {"mode": "quit", "y=": "statplot", "window": "tblset", "zoom": "format",
+                        "trace": "calc", "graph": "table", "math": "test", "apps": "angle",
+                        "prgm": "draw", "vars": "distr", "stat": "list", "del": "ins"},
+                "alpha": {"math": "A", "apps": "B", "prgm": "C"}}
     double_click, right_click, middle_click = "enter", "clear", None
     click_help = (("Click a menu line", "picks it (arrows to it, ENTER)"),)
     # Tried on a TI-84 Plus CE, OS 5.4.0 (MathPrint): each typed what its row says
@@ -645,9 +703,22 @@ class Ti89(Calc):
         "F12": ["clear"],
     }
     key_labels = {"left": "←", "right": "→", "up": "↑", "down": "↓",
-                  "backspace": "BACKSPACE", "del": "DEL", "ins": "INS"}
+                  "backspace": "BACKSPACE", "del": "DEL", "ins": "INS", "quit": "2nd QUIT",
+                  "switch": "2nd SWITCH", "custom": "2nd CUSTOM", "entry": "2nd ENTRY",
+                  "y=": "◆Y=", "window": "◆WINDOW", "graph": "◆GRAPH", "tblset": "◆TBLSET",
+                  "table": "◆TABLE", "approx": "◆≈"}
     top_row = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8")
     menus = ("F9", "F10", "F11", "F12", "Home")
+    shift_keys = {"Shift+Escape": ["quit"]}  # 2nd ESC = QUIT
+    PAD_MODS = (("2nd", "2nd"), ("◆", "diamond"), ("alpha", "alpha"))
+    PAD_KEYS = ("quit", "esc", "home", "apps", "mode", "catalog", "clear", "f1", "f2", "f3",
+                "f4", "f5", "enter")
+    # The 89's 2nd (yellow) and diamond (green) labels; alpha: letters, typed on the PC keyboard
+    MODIFIED = {"2nd": {"esc": "quit", "apps": "switch", "home": "custom", "f1": "f6", "f2": "f7",
+                        "f3": "f8", "enter": "entry", "backspace": "ins"},
+                "diamond": {"f1": "y=", "f2": "window", "f3": "graph", "f4": "tblset", "f5": "table",
+                            "enter": "approx", "backspace": "del"},
+                "alpha": {}}
     double_click, right_click, middle_click = "enter", "esc", "home"
     click_help = (("Click a toolbar tab", "its F key (F1, F2, ... by position)"),)
     # The toolbar, measured on a TI-89 Titanium, OS 3.10 (Home screen): rows 0-14 of the
