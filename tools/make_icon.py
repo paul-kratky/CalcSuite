@@ -30,16 +30,17 @@ def big():
 
 
 # Small sizes on a pixel grid: (screen box x0,y0,x1,y1, screen line, body box, display box,
-# key dots [(x, y, w, h)]). Boxes are inclusive pixel coordinates.
+# key dots [(x, y, w, h)]). Boxes are inclusive pixel coordinates. The keys sit centred on the
+# body, the same margin left and right (the first layout leaned left: the owner spotted it)
 SMALL = {
     16: dict(screen=(0, 2, 10, 9), line=1, body=(7, 5, 15, 15), disp=(8, 6, 14, 8),
-             keys=[(8, 10, 1, 1), (10, 10, 1, 1), (12, 10, 1, 1), (8, 12, 1, 1), (10, 12, 1, 1), (12, 12, 1, 1)]),
+             keys=[(9, 11, 1, 1), (11, 11, 1, 1), (13, 11, 1, 1), (9, 13, 1, 1), (11, 13, 1, 1), (13, 13, 1, 1)]),
     20: dict(screen=(0, 3, 13, 12), line=2, body=(8, 6, 19, 19), disp=(10, 8, 17, 10),
-             keys=[(10, 13, 1, 1), (13, 13, 1, 1), (16, 13, 1, 1), (10, 16, 1, 1), (13, 16, 1, 1), (16, 16, 1, 1)]),
+             keys=[(9, 13, 2, 2), (13, 13, 2, 2), (17, 13, 2, 2), (9, 16, 2, 2), (13, 16, 2, 2), (17, 16, 2, 2)]),
     24: dict(screen=(1, 3, 16, 14), line=2, body=(10, 7, 23, 23), disp=(12, 9, 21, 12),
-             keys=[(12, 15, 2, 2), (16, 15, 2, 2), (20, 15, 2, 2), (12, 19, 2, 2), (16, 19, 2, 2), (20, 19, 2, 2)]),
+             keys=[(12, 16, 2, 2), (16, 16, 2, 2), (20, 16, 2, 2), (12, 20, 2, 2), (16, 20, 2, 2), (20, 20, 2, 2)]),
     32: dict(screen=(1, 4, 21, 19), line=3, body=(13, 9, 31, 31), disp=(16, 12, 28, 17),
-             keys=[(16, 21, 2, 2), (21, 21, 2, 2), (26, 21, 2, 2), (16, 26, 2, 2), (21, 26, 2, 2), (26, 26, 2, 2)]),
+             keys=[(16, 21, 3, 3), (21, 21, 3, 3), (26, 21, 3, 3), (16, 26, 3, 3), (21, 26, 3, 3), (26, 26, 3, 3)]),
 }
 
 
