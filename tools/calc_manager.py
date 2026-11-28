@@ -64,6 +64,17 @@ def last_line(lines):
     return ok[-1] if ok else (lines[-1] if lines else "no answer")
 
 
+def clock_hour12(calc, pc, twelve):
+    """(time, twelve): a 12-hour TI-84 Plus CE's reading (its hour 1 to 12, AM or PM not known:
+    ti84-cli says clock_hour12=1) made the hour of the day nearest the PC's time"""
+    if not twelve or not 1 <= calc.hour <= 12:
+        return calc, False
+    import datetime
+    am = calc.replace(hour=calc.hour % 12)
+    pm = am + datetime.timedelta(hours=12)
+    return min((am, pm), key=lambda t: abs((t - pc).total_seconds())), True
+
+
 def why(lines):
     """An ERR line without its tag, for the status line"""
     l = last_line(lines)
@@ -851,6 +862,7 @@ class Manager(object):
         except ValueError:
             self.clock_text.set("Clock: it reads %s %s" % (d["clock_date"], d["clock_time"]))
             return
+        calc, twelve = clock_hour12(calc, pc, d.get("clock_hour12") == "1")
         diff = int((calc - pc).total_seconds())
         if abs(diff) <= 2:
             how = "the same as the PC's"
@@ -861,6 +873,9 @@ class Manager(object):
             how = "%s %s the PC's (%s)" % (text, "ahead of" if diff > 0 else "behind",
                                            pc.strftime("%Y-%m-%d %H:%M:%S"))
         off = "" if d.get("on") != "0" else " (the calculator's clock display is off)"
+        if twelve:
+            off += (" (a 12-hour clock: the link gives its hour without AM or PM, taken as the "
+                    "nearer one to the PC's time)")
         self.clock_text.set("Clock: %s, %s%s" % (calc.strftime("%Y-%m-%d %H:%M:%S"), how, off))
 
     def set_clock(self):

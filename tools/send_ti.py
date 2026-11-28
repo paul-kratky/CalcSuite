@@ -21,7 +21,8 @@ stops the send. After sending, the calculator's list is read again to check it a
 
 Exit code 0 = sent, 1 = usage or a file the calculator can't take, 2 = no calculator,
 3 = USB driver problem, 4 = link error, 5 = not found after sending, 6 = local file error,
-7 = a variable with that name is already on the calculator.
+7 = a variable with that name is already on the calculator, 8 = the TI-89 Titanium isn't on its
+Home screen (it takes files only there) and couldn't be taken there.
 """
 
 import os
@@ -201,9 +202,10 @@ def send_path(mirror, path, kit, done=None, name=None):
     send_prepared(mirror, [(ti, wanted)], finish)
 
 
-def send_prepared(mirror, files, finish):
+def send_prepared(mirror, files, finish, replace_ok=()):
     """[(TI file, wanted)] sent one by one after one look at the calculator's list; asks once
-    before replacing any name. finish(ok, message) on the window's thread."""
+    before replacing any name (except the names in replace_ok: libraries the user already
+    agreed to update). finish(ok, message) on the window's thread."""
     from tkinter import messagebox
     slug, root = mirror.calc.slug, mirror.root
     mirror.set_status("Checking what's on the %s..." % mirror.calc.title)
@@ -213,11 +215,11 @@ def send_prepared(mirror, files, finish):
 
     def go(code, lines):
         if code:
-            finish(False, "Not sent: couldn't read the calculator's list (%s)" % lines[-1:])
+            finish(False, "Not sent: couldn't read the calculator's list (%s)" % _last(lines))
             return
         same = []
         for _ti, wanted in files:
-            same += clashes(wanted, lines, slug)
+            same += [n for n in clashes(wanted, lines, slug) if n not in replace_ok]
         if same and not messagebox.askyesno(
                 "Replace?", "%s %s already on the %s. Replace?" % (
                     ", ".join(same[:12]), "is" if len(same) == 1 else "are", mirror.calc.title),
@@ -255,6 +257,110 @@ def send_prepared(mirror, files, finish):
     mirror.queue("ls", None, listed)
 
 
+def _last(lines):
+    l = [x for x in lines if x.startswith(("OK", "ERR"))]
+    l = l[-1] if l else (lines[-1] if lines else "no answer")
+    return l[4:] if l.startswith("ERR ") else l
+
+
+# ---- The TI-89 Titanium takes files only on its Home screen ----
+# On the Graph screen (and in the other apps) it doesn't answer a send (bench, OS 3.10,
+# 2026-11-28). Before a send, CalcSuite looks at its screen (data_bridge.ti89_home_state: the
+# Home screen's toolbar) and, when it isn't Home, takes it there in small steps, looking after
+# each: the link's "home" (it leaves any app; with the Apps desktop on, the OS 3 default, it
+# stops on the desktop), the HOME key (from the desktop or an app: the Home screen itself; on
+# Home it does nothing), then ESC and HOME (a menu or a dialog open first). Nothing that edits,
+# deletes or clears anything. If it still isn't Home, the send stops and says what to do.
+
+NOT_HOME_89 = 8  # The exit code a send gets when the 89 couldn't be brought to its Home screen
+KEY_HOME_89, KEY_ESC_89 = 277, 264
+HOME_STEPS_89 = (("home", "the link's Home"), ("keys %x" % KEY_HOME_89, "HOME"),
+                 ("keys %x %x" % (KEY_ESC_89, KEY_HOME_89), "ESC, HOME"))
+NOT_HOME_TEXT = ("the TI-89 Titanium takes files only on its Home screen, and CalcSuite couldn't "
+                 "get it there: open the 89's Home screen (the HOME key, or Home on its Apps "
+                 "desktop), then send again")
+
+
+def read_ppm(path):
+    """(width, height, RGB bytes) of a P6 picture (the link's shot)"""
+    with open(path, "rb") as f:
+        data = f.read()
+    parts = data.split(maxsplit=4)
+    w, h = int(parts[1]), int(parts[2])
+    return w, h, parts[4][:w * h * 3]
+
+
+def screen_89(cmd, tmp_dir):
+    """The 89's Home state from a screenshot: "home", "busy" (Home, text in its entry line),
+    "other", or None when the screen can't be read"""
+    from data_bridge import ti89_home_state
+    path = os.path.join(tmp_dir or tempfile.gettempdir(), "zzhome89_%d.ppm" % os.getpid())
+    code, _lines = cmd("shot " + path)
+    if code:
+        return None
+    try:
+        state = ti89_home_state(read_ppm(path))
+    except (OSError, ValueError, IndexError):
+        return None
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return state
+
+
+def home_89(cmd, tmp_dir=None, pause=0.8, sleep=None):
+    """Brings the 89 to its Home screen before a send. cmd(line) -> (code, lines): the link
+    (on the link thread). Returns (True, steps taken), (False, what to do) when it couldn't, or
+    (None, why) when its screen can't be read (the send then goes as it is)."""
+    import time
+    sleep = sleep or time.sleep
+    state = screen_89(cmd, tmp_dir)
+    if state is None:
+        return None, "the 89's screen couldn't be read"
+    if state in ("home", "busy"):
+        return True, []
+    taken = []
+    for line, what in HOME_STEPS_89:
+        code, _lines = cmd(line)
+        taken.append(what)
+        sleep(pause)  # The 89 redraws the screen after the key
+        if code == 0 and screen_89(cmd, tmp_dir) in ("home", "busy"):
+            return True, taken
+    return False, NOT_HOME_TEXT
+
+
+# ---- Libraries on the calculator (the CE C libraries) ----
+
+def calc_libs(run, names, tmp_dir=None):
+    """{library: version, or None when it's there but its version can't be read} for the
+    AppVars in names that are on the TI-84 Plus CE. run(line) -> (code, lines), on a worker
+    thread. Raises OSError when the calculator's list can't be read."""
+    import program_library as plib
+    code, lines = run("ls")
+    if code:
+        raise OSError("couldn't read the calculator's list: %s" % _last(lines))
+    out = {}
+    tmp = tmp_dir or tempfile.gettempdir()
+    for i in cf.parse_dusb_ls(lines):
+        name = i["name"].decode("latin-1")
+        if i["type"] != 0x15 or name not in names:
+            continue
+        path = os.path.join(tmp, "zzlib_%d.bin" % os.getpid())
+        code, _l = run("get %02x %s %s %d %s" % (i["type"], cf.to_hex(i["folder"]), cf.to_hex(i["name"]),
+                                                 i["size"], path))
+        ver = None
+        if code == 0:
+            try:
+                with open(path, "rb") as f:
+                    ver = plib.lib_version(f.read())
+                os.remove(path)
+            except OSError:
+                pass
+        out[name] = ver
+    return out
+
+
 def prepare_asking(path, slug, parent, out_dir, say, simpledialog):
     """prepare(), asking for a name when the file's own can't be one. (TI file, variables) or
     (None, None) with the reason given to say()"""
@@ -290,7 +396,8 @@ def prepare_asking(path, slug, parent, out_dir, say, simpledialog):
 
 HELP = {
     2: "No %s found on USB: plugged in with a data cable, switched on?",
-    3: "The calculator is on USB but can't be opened: WinUSB driver (README, Zadig), or another "
+    3: "The calculator is on USB but can't be opened: no WinUSB driver (CalcSuite's Calculator "
+       "info > Install the WinUSB driver..., or the user guide's Zadig steps), or another "
        "program (TI Connect, the mirror) has it.",
     4: "The calculator didn't answer: switch it on, go to the home screen, try again.",
 }
@@ -341,6 +448,13 @@ def main(argv):
             print("ERROR: already on the %s: %s (add --replace to replace it)" % (TITLE[slug],
                                                                                  ", ".join(same)))
             return 7
+        if slug == "ti89":
+            ok, how = home_89(s.cmd)
+            if ok is False:
+                print("ERROR: " + how)
+                return NOT_HOME_89
+            if ok and how:
+                print("The 89 wasn't on its Home screen: pressed %s" % ", then ".join(how))
         print("Sending %s to the %s..." % (os.path.basename(ti), TITLE[slug]))
 
         def progress(n, total):

@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -121,14 +122,25 @@ def cache_path(url, cache=CACHE):
     return os.path.join(cache, "%s-%s" % (digest, name))
 
 
-def download(url, progress=None, cache=CACHE, timeout=30):
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download(url, progress=None, cache=CACHE, timeout=30, sha256=None):
     """The file at url, from the cache or downloaded once (only ticalc.org and GitHub).
-    progress(done, total). Raises OSError / ValueError."""
+    progress(done, total). sha256: the pinned file's hash (a download that differs is thrown
+    away). Raises OSError / ValueError."""
     if not host_ok(url):
         raise ValueError("CalcSuite only downloads from ticalc.org and GitHub")
     path = cache_path(url, cache)
     if os.path.isfile(path) and os.path.getsize(path) > 0:
-        return path
+        if not sha256 or sha256_file(path) == sha256.lower():
+            return path
+        os.remove(path)  # A cached copy that isn't the pinned file: fetched again
     os.makedirs(cache, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     part = path + ".part"
@@ -146,6 +158,9 @@ def download(url, progress=None, cache=CACHE, timeout=30):
                 f.write(chunk)
                 if progress:
                     progress(done, total)
+        if sha256 and sha256_file(part) != sha256.lower():
+            raise ValueError("the download isn't the file CalcSuite expects (its SHA-256 differs), "
+                             "so it wasn't used. Try again later, or get it from its page")
         os.replace(part, path)
     finally:
         if os.path.exists(part):
@@ -332,7 +347,8 @@ def fetch_files(item, progress=None, cache=CACHE):
     """Downloads (or takes from the cache) and picks the item's files: [(name, bytes, folder)].
     Falls back on alt_download_url when it's on ticalc.org / GitHub. Raises like download()."""
     try:
-        return pick_files(download(item["download_url"], progress, cache), item)
+        return pick_files(download(item["download_url"], progress, cache,
+                                   sha256=item.get("sha256")), item)
     except Exception:
         alt = item.get("alt_download_url")
         if not alt or not host_ok(alt):
@@ -351,3 +367,163 @@ def cached_files(item, cache=CACHE):
                 except (OSError, ValueError, zipfile.BadZipFile):
                     return None
     return None
+
+
+# ---- After a send: how to run it ----
+
+def run_hint(item, slug, names=()):
+    """How to start an item on the calculator, in plain words. The item's own "run" text
+    when the list has one, else from its kind and the names that were sent (names: the
+    programs' names on the calculator, the main one first)."""
+    if item.get("run"):
+        return item["run"]
+    folders = {(f or "").strip("/").lower() for _p, f in item.get("send") or []}
+    if slug == "nspire":
+        if "mylib" in folders:
+            return ("it's a library: on the handheld, doc > Refresh Libraries (or restart it); its "
+                    "functions are then in the Catalog's library tab")
+        return "on the handheld, home > My Documents, open it (ctrl+R runs a Python program)"
+    if item.get("provides"):
+        return "nothing to run: programs that need it find it by themselves"
+    name = names[0] if names else None
+    if slug == "ti84":
+        if name:
+            return "PRGM, pick %s, ENTER, ENTER%s" % (
+                name, " (on OS 5.5 or later: from arTIfiCE)" if item.get("needs_asm") else "")
+        return "PRGM, pick it, ENTER, ENTER"
+    if name:
+        return "on the Home screen type %s() and press ENTER" % name
+    return "on the Home screen type its name with () and press ENTER"
+
+
+# ---- Libraries that programs need (the CE C libraries, capnhook) ----
+# A TI-84 Plus CE program made with the CE C toolchain starts with LibLoad's stub and lists
+# the libraries it uses as 0xC0, NAME, 0, the oldest version it takes, then a jump table; the
+# libraries are AppVars whose data begins (after its 2-byte size) with 0xC0 0xC1 and their
+# version, LibLoad itself with 0xBF 0xFE and its version (toolchain src/libload/libload.s).
+# Compressed programs (zx7/zx0) don't show their table: the list's needs_libs says, and
+# LibLoad must then be at least the version CalcSuite sends.
+
+_STUB = re.compile(rb"Need LibLoad\x00(?:https?://)?tiny\.cc/clibs\x00")
+_ENTRY = re.compile(rb"\xC0([A-Za-z][A-Za-z0-9]{1,7})\x00(.)", re.S)
+_LIBLOAD_HINTS = (b"LibLoad", b"ibLoad", b"tiny.cc/clibs", b"tiny.c")
+
+
+def lib_providers(items):
+    """{library name: (item, version it brings)} from the items that provide libraries"""
+    out = {}
+    for i in items:
+        for name, ver in (i.get("provides") or {}).items():
+            out[name] = (i, ver)
+    return out
+
+
+def ce_program_libs(data, known):
+    """What one CE program variable's data says about libraries: (uses, {name: version} or
+    None). uses: it runs through LibLoad; the dict is None when its table can't be read
+    (a compressed program). known: the library names to look for."""
+    body = data[2:] if len(data) > 2 and data[2:4] == b"\xEF\x7B" else data
+    if body[:2] != b"\xEF\x7B":
+        return False, {}
+    if not _STUB.search(body):
+        uses = any(h in body for h in _LIBLOAD_HINTS)
+        return uses, (None if uses else {})
+    libs = {"LibLoad": 0}
+    for m in _ENTRY.finditer(body):
+        name = m.group(1).decode("ascii")
+        if name in known:
+            libs[name] = max(libs.get(name, 0), m.group(2)[0])
+    return True, libs
+
+
+def libs_needed(item, files, items):
+    """{library: oldest version} the item's files need, from their tables (read when they can
+    be) and the list's needs_libs. files: [(name, bytes, folder)]. {} for none."""
+    if item.get("calculator") != "ti84" or item.get("provides"):
+        return {}
+    prov = lib_providers(items)
+    need = {}
+    unreadable = False
+    for _n, data, _f in files:
+        import calc_files as cf
+        try:
+            entries = cf.read_ti8x(data)
+        except ValueError:
+            continue
+        for vtype, _name, _v, _a, d in entries:
+            if vtype not in (0x05, 0x06):
+                continue
+            uses, libs = ce_program_libs(d, prov)
+            if not uses:
+                continue
+            if libs is None:
+                unreadable = True
+                continue
+            for k, v in libs.items():
+                need[k] = max(need.get(k, 0), v)
+    listed = item.get("needs_libs") or {}
+    if unreadable or (listed and not need):
+        for k, v in listed.items():
+            need[k] = max(need.get(k, 0), v)
+        if unreadable and "LibLoad" in prov:  # Its oldest LibLoad isn't known: the one we send
+            need["LibLoad"] = max(need.get("LibLoad", 0), prov["LibLoad"][1])
+    return need
+
+
+def lib_version(data):
+    """A library AppVar's version (its data as the link or a file gives it: with or without
+    the 2-byte size first); None when it isn't a library CalcSuite can read"""
+    for off in (2, 0):
+        if len(data) >= off + 3 and data[off:off + 2] in (b"\xC0\xC1", b"\xBF\xFE"):
+            return data[off + 2]
+    return None
+
+
+def lib_problems(need, on_calc):
+    """[(library, version on the calculator or None if missing, version needed)] for every
+    library that's missing or too old. on_calc: {name: version, or None when it's there but
+    its version can't be read (counted as too old only when a version is needed)}."""
+    out = []
+    for name in sorted(need, key=lambda n: (n != "LibLoad", n)):
+        want = need[name]
+        if name not in on_calc:
+            out.append((name, None, want))
+        elif want and (on_calc[name] is None or on_calc[name] < want):
+            out.append((name, on_calc[name], want))
+    return out
+
+
+def lib_items_for(problems, items):
+    """The library items that fix these problems, each once, in the list's order"""
+    prov = lib_providers(items)
+    out = []
+    for name, _have, _want in problems:
+        p = prov.get(name)
+        if p and p[0] not in out:
+            out.append(p[0])
+    return out
+
+
+def libs_names(item, items):
+    """The libraries the item needs, in words ("the CE C libraries and capnhook"); "" for none"""
+    prov = lib_providers(items)
+    names = []
+    for k in item.get("needs_libs") or {}:
+        p = prov.get(k)
+        n = (p[0].get("short") or p[0]["name"]) if p else k
+        if n not in names:
+            names.append(n)
+    return " and ".join(names)
+
+
+def libs_note(item, items):
+    """The list's note on what the item needs ("" for nothing)"""
+    names = libs_names(item, items)
+    return "needs %s — CalcSuite sends them" % names if names else ""
+
+
+def version_text(name, v):
+    """LibLoad 41 -> '4.1'; a library's version as a plain number"""
+    if v is None:
+        return "?"
+    return "%d.%d" % (v // 10, v % 10) if name == "LibLoad" else str(v)

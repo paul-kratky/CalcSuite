@@ -4,6 +4,33 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 
 ## [Unreleased]
 
+### Added
+
+- **Click to press, no F-row needed.** Every row of the Keys panel presses its calculator keys
+  when clicked (F12 → 2nd QUIT, F5 → GRAPH...; lit under the mouse, "Click to press"), and
+  **Calculator keys** at its top has the keys that leave screens and open menus with sticky
+  modifiers: 2nd and alpha (TI-84 Plus CE), 2nd, ◆ and alpha (TI-89 Titanium), ctrl and shift
+  (TI-Nspire). A lit modifier goes to the next key, clicked or typed. **Shift+Esc** is 2nd QUIT
+  on the 84 and the 89.
+- **Saved where?** Screenshot and Record show a note at the bottom of the window ("Saved
+  screenshot: ti84-....png", "Saved recording: ... (GIF and MP4)") with **Open folder**; the
+  status line says it too, and what went wrong when saving failed.
+
+
+- **Get programs says when it's done.** After Download and send, a banner in the panel says
+  "Sent Oiram to the TI-84 Plus CE ✓" and how to run it (PRGM, pick OIRAM...; the 89's
+  `name()`; the Nspire's My Documents or Refresh Libraries), or, when it failed, why and what to
+  do. Every program sent to a calculator gets an orange check in the list for the session (Get
+  all too), and when the panel opens, programs already on the calculator get one (those whose
+  download is in the cache: no network).
+- **The CE C libraries, sent when a program needs them.** Thirteen CE programs (Oiram, Celeste,
+  2048, Chess, Cesium, LogiCE...) are C programs that need the CE C libraries (LibLoad, GRAPHX,
+  FILEIOC...); COMMAS also needs capnhook. They're marked in the list, and before one is sent
+  CalcSuite reads the libraries on the calculator (their versions too) against the program's
+  own LibLoad table: when one is missing or too old (the bench's "ERROR: Library Version,
+  LibLoad"), one click downloads the official release (CE-Programming/libraries v15.0,
+  capnhook v1.1, each pinned by SHA-256) and sends it first.
+
 ### Changed
 
 - **Drag tabs to rearrange them.** Drag a tab left or right (calculators, tools, PC copies, the
@@ -23,18 +50,6 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   screen), with 16, 20, 24 and 32 px laid out on whole pixels (not fuzzy) and every part a
   pixel inside the tile (it looked cut off at the corner).
 
-### Added
-
-- **Click to press, no F-row needed.** Every row of the Keys panel presses its calculator keys
-  when clicked (F12 → 2nd QUIT, F5 → GRAPH...; lit under the mouse, "Click to press"), and
-  **Calculator keys** at its top has the keys that leave screens and open menus with sticky
-  modifiers: 2nd and alpha (TI-84 Plus CE), 2nd, ◆ and alpha (TI-89 Titanium), ctrl and shift
-  (TI-Nspire). A lit modifier goes to the next key, clicked or typed. **Shift+Esc** is 2nd QUIT
-  on the 84 and the 89.
-- **Saved where?** Screenshot and Record show a note at the bottom of the window ("Saved
-  screenshot: ti84-....png", "Saved recording: ... (GIF and MP4)") with **Open folder**; the
-  status line says it too, and what went wrong when saving failed.
-
 ### Fixed
 
 - **TI-89 Titanium: Y=, WINDOW, GRAPH, TBLSET, TABLE, ≈ and DEL did nothing** (the built-in Go
@@ -51,6 +66,23 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   was read shifted; no longer.
 - **More ▾** opens above the button when the screen has no room below it (a maximised window),
   and says so in the status line if it can't open.
+
+
+- **The TI-89 Titanium takes files only on its Home screen** (it failed on the Graph screen).
+  Before every send (Send program, Get programs, Data, pictures, the solver, restore), CalcSuite
+  looks at its screen and, when it isn't Home, takes it there step by step (the link's Home,
+  then HOME, then ESC and HOME, looking after each; never a key that edits or clears). If it
+  still isn't Home, the send stops: "open the 89's Home screen, then send again".
+- **The TI-84 Plus CE's clock in 12-hour mode** couldn't be set ("didn't take field 0x003d
+  (wrote 13, it reads 1)"): a 12-hour CE reads its hours back as its clock shows them (1 to 12)
+  while it takes the hour of the day. The read-back now compares the 12-hour way (and uses the
+  calculator's seconds-since-1997 count for AM/PM when it gives it); Calculator info shows such
+  an hour as the nearer AM or PM to the PC's time.
+- Get programs, TI-89: Resistencia de Materiales, Statics and Multiloop DC and AC Circuits now
+  send the small assembly helpers their programs call (FLIB, FLIB2, copyto_h), in the same
+  download; Ecuacion
+  (Voyage 200 files, only two of them for the 89) opens its page instead.
+
 
 ## [1.0.3] - 2026-11-28
 

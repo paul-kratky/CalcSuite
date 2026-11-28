@@ -1132,13 +1132,58 @@ class GuideSection(object):
 
 
 # ---- Get programs ----
+# Get programs: what was sent to each calculator in this session ({calculator key: {item id}}),
+# and what its list showed on the calculator already (the same, from a quick listing)
+SENT_THIS_SESSION = {}
+ON_CALC = {}
+
+
+def calc_key(m):
+    """One calculator, for the session's marks (CalcSuite has one link per model)"""
+    return m.calc.slug
+
+
+def check_image(widget, colour, size=14):
+    """A small check mark (colour) for the program list, or a blank of the same size"""
+    img = tk.PhotoImage(master=widget, width=size, height=size)
+    if colour:
+        pts = [(2, 7), (3, 8), (4, 9), (5, 10), (6, 9), (7, 8), (8, 7), (9, 6), (10, 5), (11, 4), (12, 3)]
+        for x, y in pts:
+            for dx, dy in ((0, 0), (0, 1), (1, 0), (1, 1)):
+                img.put(colour, (x + dx - 1, y + dy))
+    return img
+
+
+def send_advice(msg, slug):
+    """What to do about a send that failed, from its message ("" when nothing better to say)"""
+    low = msg.lower()
+    if "home screen" in low:
+        return ""  # The 89's message says what to do already
+    if "no room" in low or "memory" in low or "space" in low:
+        return ("The calculator may be full: free some room (Files: delete or archive what you "
+                "don't need), then send again.")
+    if "couldn't read the calculator's list" in low or "no answer" in low or "link" in low:
+        return ("Check the cable, switch the calculator on and leave it on its home screen, then "
+                "send again.")
+    if "sha-256" in low:
+        return "The download wasn't the expected file. Try again later, or use Info page."
+    if "couldn't get it" in low:
+        return "Check the internet connection, or open its page with Info page."
+    return "Try again; if it keeps failing, Files > Upload sends the file from the cache: %s" % plib.CACHE
+
+
 class ProgramsSection(object):
     def __init__(self, panel, parent):
         import mirror as mirror_mod
         self.m = panel.m
         self.kit = mirror_mod.KIT
         slug = self.m.calc.slug
-        self.items = plib.for_calc(plib.load(), slug)
+        self.all_items = plib.load()
+        self.items = plib.for_calc(self.all_items, slug)
+        self.key = calc_key(self.m)
+        self.sent = SENT_THIS_SESSION.setdefault(self.key, set())
+        self.present = ON_CALC.setdefault(self.key, set())
+        self.listed = False  # The calculator's list looked at for the marks (once a session)
         self.frame = tk.Frame(parent, bg=th.PANEL)
         tk.Label(self.frame, text="Programs and games by section. Downloads happen only when you "
                  "click, from ticalc.org or GitHub.", bg=th.PANEL, fg=th.DIM, anchor="w",
@@ -1170,6 +1215,8 @@ class ProgramsSection(object):
         sb.pack(side="right", fill="y")
         tree.tag_configure("unverified", foreground=th.DIM)
         tree.tag_configure("section", foreground=th.FG, font=(th.FONT, 10, "bold"))
+        # The orange check: sent to this calculator in this session, or found on it
+        self.img_sent, self.img_none = check_image(tree, th.ACCENT), check_image(tree, None)
         self.closed = set()  # Sections the user folded (kept while the search changes)
         tree.bind("<<TreeviewOpen>>", lambda e: self.folded(False))
         tree.bind("<<TreeviewClose>>", lambda e: self.folded(True))
@@ -1190,6 +1237,7 @@ class ProgramsSection(object):
         self.detail.tag_configure("warn", foreground=th.WARN)
         self.detail.tag_configure("link", foreground=th.MINT, underline=True)
         self.detail.tag_configure("hint", foreground=th.DIM, font=(th.FONT, 10), spacing1=4)
+        self.detail.tag_configure("sent", foreground=th.ACCENT)
         self.show_hint()
         bar = tk.Frame(self.frame, bg=th.PANEL)
         bar.pack(fill="x", pady=(6, 0))
@@ -1198,6 +1246,22 @@ class ProgramsSection(object):
         self.info_btn = th.button(bar, "Info page", self.open_info, state="disabled")
         self.info_btn.pack(side="left", padx=(6, 0))
         th.button(bar, "Get all...", self.get_all).pack(side="right")
+        self.bar = bar
+        # The completion banner: what was sent and how to run it, or what went wrong and what to
+        # do; it stays until the next send or its ×
+        self.banner = tk.Frame(self.frame, bg=th.PANEL2, highlightthickness=1,
+                               highlightbackground=th.LINE)
+        head = tk.Frame(self.banner, bg=th.PANEL2)
+        head.pack(fill="x", padx=10, pady=(8, 0))
+        self.banner_title = tk.Label(head, text="", bg=th.PANEL2, fg=th.ACCENT, anchor="w",
+                                     justify="left", font=(th.FONT, 10, "bold"), wraplength=380)
+        self.banner_title.pack(side="left", fill="x", expand=True)
+        close = tk.Label(head, text="×", bg=th.PANEL2, fg=th.DIM, cursor="hand2", font=(th.FONT, 11))
+        close.pack(side="right", anchor="n")
+        close.bind("<Button-1>", lambda e: self.hide_banner())
+        self.banner_body = tk.Label(self.banner, text="", bg=th.PANEL2, fg=th.FG, anchor="w",
+                                    justify="left", wraplength=400)
+        self.banner_body.pack(fill="x", padx=10, pady=(4, 8))
         self.all_dialog = None
         games = sum(1 for i in self.items if plib.section_of(i) == "Games")
         self.status = tk.StringVar(master=self.frame, value="%d programs and %d games for the %s" % (
@@ -1222,8 +1286,10 @@ class ProgramsSection(object):
                         open=bool(q) or section not in self.closed, tags=("section",))
             for i in items:
                 name = i["name"] + ("" if i.get("verified") else "  (unverified)")
+                if i.get("needs_libs"):
+                    name += "  ·  needs CE C libraries"
                 tree.insert(sid, "end", iid=str(self.items.index(i)), text=name,
-                            values=(i.get("category", ""),),
+                            values=(i.get("category", ""),), image=self.mark_image(i),
                             tags=(() if i.get("verified") else ("unverified",)))
         self.count.configure(text=("%d found" % len(shown)) if q else "")
         if keep is not None and keep in shown:
@@ -1239,6 +1305,76 @@ class ProgramsSection(object):
                            'Electrical, Chemistry...).' % q)
         else:
             self.show_hint()
+
+    def mark_image(self, i):
+        return self.img_sent if i["id"] in self.sent or i["id"] in self.present else self.img_none
+
+    def mark(self, ids, present=False):
+        """Items sent (or found on the calculator): their orange check, now and for the session"""
+        (self.present if present else self.sent).update(ids)
+        for i in self.items:
+            if i["id"] in ids:
+                iid = str(self.items.index(i))
+                if self.tree.exists(iid):
+                    self.tree.item(iid, image=self.mark_image(i))
+        if self.item is not None and self.item["id"] in ids:
+            self.picked()
+
+    def look_on_calc(self):
+        """Once a session, when the panel is shown with the calculator connected: which items
+        are on it already (only those whose download is in the cache: no network). Worker
+        thread; marks on Tk's."""
+        if self.listed or not self.m.connected():
+            return
+        self.listed = True
+        m, slug = self.m, self.m.calc.slug
+
+        def work():
+            try:
+                cached = [(i, plib.cached_files(i)) for i in self.items if i.get("action") == "download"]
+                cached = [(i, fs) for i, fs in cached if fs]
+                if not cached:
+                    return
+                found = set()
+                if slug == "nspire":
+                    import calc_files as cf
+                    import calc_manager
+                    folders = sorted({f or "/" for _i, fs in cached for _n, _d, f in fs})
+                    listing = {}
+                    for folder in folders:
+                        code, lines = m.run_batch([("ls " + folder, None)], timeout=60)[0]
+                        listing[folder] = {calc_manager.shown(e["name"]).lower()
+                                           for e in cf.parse_nspire_ls(lines)} if code == 0 else set()
+                    for i, fs in cached:
+                        files = [(n, f or "/") for n, _d, f in fs]
+                        if len(plib.nspire_clashes(files, listing)) == len(files):
+                            found.add(i["id"])
+                else:
+                    import send_ti
+                    code, lines = m.run_batch([("ls", None)], timeout=60)[0]
+                    if code:
+                        return
+                    for i, fs in cached:
+                        try:
+                            wanted = [v for _n, d, _f in fs for v in send_ti.variables(d, slug)]
+                        except ValueError:
+                            continue
+                        if wanted and len(send_ti.clashes(wanted, lines, slug)) == len(wanted):
+                            found.add(i["id"])
+                if found:
+                    self.ui(self.mark, found, True)
+            except Exception:
+                log_error("Get programs: looking at what's on the calculator")
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_banner(self, ok, title, body=""):
+        self.banner_title.configure(text=title, fg=th.ACCENT if ok else th.RED)
+        self.banner_body.configure(text=body)
+        if not self.banner.winfo_ismapped():
+            self.banner.pack(fill="x", pady=(8, 0), after=self.bar)
+
+    def hide_banner(self):
+        self.banner.pack_forget()
 
     def folded(self, closed):
         """A section row was folded or opened: remembered (while no search is typed)"""
@@ -1261,6 +1397,7 @@ class ProgramsSection(object):
 
     def shown(self):
         self.search.focus_set()
+        self.look_on_calc()
 
     def double(self, ev):
         row = self.tree.identify_row(ev.y)
@@ -1314,7 +1451,15 @@ class ProgramsSection(object):
         flag, note = plib.needs_old_os(i, self.m.calc.slug, self.m.info.get("os"))
         if note:
             d.insert("end", note + "\n", "warn" if flag or flag is None else "dim")
-        if i.get("dependencies"):
+        if i["id"] in self.sent:
+            d.insert("end", "✓ Sent to this %s in this session\n" % self.m.calc.title, "sent")
+        elif i["id"] in self.present:
+            d.insert("end", "✓ On the %s already (found in its list)\n" % self.m.calc.title, "sent")
+        libs = plib.libs_note(i, self.all_items)
+        if libs:
+            d.insert("end", libs[0].upper() + libs[1:] + ": before sending, CalcSuite checks "
+                     "the calculator and offers them when they're missing or too old\n", "warn")
+        elif i.get("dependencies"):
             d.insert("end", "Needs: %s\n" % ", ".join(i["dependencies"]), "warn")
         if i.get("special_handling"):
             d.insert("end", "Note: %s\n" % i["special_handling"], "dim")
@@ -1354,13 +1499,17 @@ class ProgramsSection(object):
             return
         if not self.m.connected():
             self.status.set("The %s isn't connected" % self.m.calc.title)
+            self.show_banner(False, "Not sent: the %s isn't connected" % self.m.calc.title,
+                             "Plug it in with a data cable and switch it on, then try again.")
             return
         flag, note = plib.needs_old_os(i, self.m.calc.slug, self.m.info.get("os"))
         if flag and not messagebox.askyesno("Assembly program", note + "\n\nSend it anyway?",
                                             icon="warning", parent=self.frame):
             return
         self.busy = True
+        self.sending = i
         self.act.configure(state="disabled")
+        self.hide_banner()
         self.status.set("Downloading %s..." % i["name"])
 
         def progress(done, total):
@@ -1369,28 +1518,37 @@ class ProgramsSection(object):
 
         def work():
             try:
-                path = plib.download(i["download_url"], progress)
-                files = plib.pick_files(path, i)
+                files = plib.fetch_files(i, progress)
             except Exception as e:
-                alt = i.get("alt_download_url")
+                self.ui(self.done, False, "Couldn't get it: %s" % e)
+                return
+            local = self.save_local(i, files)
+            libs = None
+            need = plib.libs_needed(i, files, self.all_items)
+            if need:  # The CE C libraries (or capnhook): on the calculator, new enough?
+                self.say("Checking the %s's libraries..." % self.m.calc.title)
+                import send_ti
                 try:
-                    if not alt:
-                        raise
-                    path = plib.download(alt, progress)
-                    files = plib.pick_files(path, i)
-                except Exception:
-                    self.ui(self.done, False, "Couldn't get it: %s" % e)
-                    return
-            out = os.path.join(plib.CACHE, "files", i["id"])
-            os.makedirs(out, exist_ok=True)
-            local = []
-            for name, data, folder in files:
-                p = os.path.join(out, name)
-                with open(p, "wb") as f:
-                    f.write(data)
-                local.append((p, folder))
-            self.ui(self.send_files, local)
+                    run = lambda line: self.m.run_batch([(line, None)], timeout=60)[0]
+                    have = send_ti.calc_libs(run, set(need), tempfile.gettempdir())
+                    libs = (plib.lib_problems(need, have), need)
+                except OSError as e:
+                    libs = (None, str(e))
+            self.ui(self.send_files, local, libs, i)
         threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def save_local(i, files):
+        """The picked files written to the cache's folder for the item: [(path, folder)]"""
+        out = os.path.join(plib.CACHE, "files", i["id"])
+        os.makedirs(out, exist_ok=True)
+        local = []
+        for name, data, folder in files:
+            p = os.path.join(out, name)
+            with open(p, "wb") as f:
+                f.write(data)
+            local.append((p, folder))
+        return local
 
     def say(self, text):
         self.ui(self.status.set, text)
@@ -1401,19 +1559,61 @@ class ProgramsSection(object):
         except (tk.TclError, RuntimeError):
             pass
 
-    def send_files(self, local):
+    def send_files(self, local, libs=None, item=None):
         m = self.m
+        item = item or self.item
         names = ", ".join(os.path.basename(p) for p, _f in local[:4])
         more = " and %d more" % (len(local) - 4) if len(local) > 4 else ""
+        problems = libs[0] if libs else None
+        if libs and problems is None:  # The libraries couldn't be checked: say so, send anyway
+            self.status.set("Couldn't check the calculator's libraries (%s)" % libs[1])
+        if problems:
+            fix = plib.lib_items_for(problems, self.all_items)
+            what = plib.libs_names({"needs_libs": {n: 0 for n, _h, _w in problems}}, self.all_items)
+            lines = "\n".join("  %s: %s" % (n, "missing" if h is None else "version %s, needs %s or newer" % (
+                plib.version_text(n, h), plib.version_text(n, w))) for n, h, w in problems[:8])
+            sizes = ", ".join("%s (%s, checked by SHA-256)" % (f["name"], f.get("size", "")) for f in fix)
+            a = messagebox.askyesnocancel(
+                "%s needs %s" % (item["name"], what),
+                "%s needs %s, and the %s doesn't have them or has them too old:\n\n%s\n\n"
+                "Yes: download %s from GitHub and send %s first (older copies are replaced).\n"
+                "No: send %s alone (it shows \"ERROR: Library\" until they're there).\n"
+                "Cancel: send nothing." % (
+                    item["name"], what, m.calc.title, lines, sizes,
+                    "them" if len(fix) != 1 or len(problems) > 1 else "it", item["name"]),
+                icon="warning", parent=self.frame)
+            if a is None:
+                self.done(False, "Not sent")
+                return
+            if a and fix:
+                self.status.set("Downloading %s..." % what)
+                def work():
+                    extra = []
+                    try:
+                        for f in fix:
+                            extra += self.save_local(f, plib.fetch_files(f))
+                    except Exception as e:
+                        self.ui(self.done, False, "Couldn't get %s: %s" % (what, e))
+                        return
+                    self.ui(self.send_now, item, extra + local, [f["id"] for f in fix])
+                threading.Thread(target=work, daemon=True).start()
+                return
         if not messagebox.askyesno("Send to the %s?" % m.calc.title, "Send %s%s to the %s?%s" % (
                 names, more, m.calc.title, "\n\nNspire: into %s" % ", ".join(sorted(set(f or "/" for _p, f in local)))
                 if m.calc.slug == "nspire" else ""), parent=self.frame):
             self.done(False, "Downloaded, not sent (it's kept in %s)" % plib.CACHE)
             return
+        self.send_now(item, local, [])
+
+    def send_now(self, item, local, lib_ids):
+        """Sends the files (the libraries first, when lib_ids names some), then the banner"""
+        m = self.m
         self.status.set("Sending %d file(s)..." % len(local))
+        finish = lambda ok, msg: self.finished(item, lib_ids, ok, msg, names)
+        names = []
         if m.calc.slug == "nspire":
-            m.send_nspire_files([(p, f or "/") for p, f in local],
-                                lambda ok, msg: self.done(ok, msg + (self.after_note() if ok else "")))
+            names = [os.path.basename(p) for p, _f in local]
+            m.send_nspire_files([(p, f or "/") for p, f in local], finish)
             return
         import send_ti
         prepared = []
@@ -1423,14 +1623,55 @@ class ProgramsSection(object):
             except (OSError, ValueError) as e:
                 self.done(False, "%s can't be sent: %s" % (os.path.basename(p), e))
                 return
-        send_ti.send_prepared(m, prepared, lambda ok, msg: self.done(ok, msg + (self.after_note() if ok else "")))
+        import calc_files as cf
+        lib_names = set()
+        for ti, wanted in prepared:
+            kind = [n for _f, n, t in wanted if t in (0x05, 0x06, 0x12, 0x13, 0x21)]
+            if any(os.path.dirname(ti) == os.path.join(plib.CACHE, "files", lid) for lid in lib_ids):
+                lib_names |= {cf.name_text(n) for _f, n, _t in wanted}
+            else:
+                names += [cf.name_text(n) for n in kind]
+        send_ti.send_prepared(m, prepared, finish, replace_ok=lib_names)
 
-    def after_note(self):
-        sh = (self.item or {}).get("special_handling") or ""
+    def finished(self, item, lib_ids, ok, msg, names):
+        """A send's end: the status line, the banner (sent: how to run it; not: what to do) and
+        the orange checks"""
+        self.busy = False
+        if self.item is not None:
+            self.act.configure(state="normal")
+        title = self.m.calc.title
+        if not ok:
+            self.status.set(msg)
+            self.show_banner(False, "%s wasn't sent to the %s" % (item["name"], title),
+                             (msg + "\n" + send_advice(msg, self.m.calc.slug)).strip())
+            return
+        self.mark({item["id"]} | set(lib_ids))
+        self.status.set(msg)
+        body = "How to run it: %s." % plib.run_hint(item, self.m.calc.slug, self.main_names(item, names))
+        libs = [i["name"] for i in self.all_items if i["id"] in lib_ids]
+        if libs:
+            body = "Sent first: %s.\n" % ", ".join(libs) + body
+        note = self.after_note(item)
+        if note:
+            body += "\n" + note
+        self.show_banner(True, "Sent %s to the %s ✓" % (item["name"], title), body)
+
+    @staticmethod
+    def main_names(item, names):
+        """The programs sent, the one to start first: the run hint names it"""
+        stem = "".join(ch for ch in item.get("name", "").lower() if ch.isalnum())
+
+        def score(n):
+            key = "".join(ch for ch in n.lower() if ch.isalnum())
+            return 0 if key and (key in stem or stem in key) else 1
+        return sorted(names, key=score)
+
+    def after_note(self, item=None):
+        sh = ((item or self.item) or {}).get("special_handling") or ""
         if "MyLib" in sh or "Refresh Libraries" in sh:
-            return ". Library: on the handheld, doc > Refresh Libraries (or restart it)"
+            return "Library: on the handheld, doc > Refresh Libraries (or restart it)."
         if "install()" in sh:
-            return ". Then run install() on the 89"
+            return "Then run install() on the 89."
         return ""
 
     def done(self, ok, msg):
@@ -1438,6 +1679,10 @@ class ProgramsSection(object):
         self.status.set(msg)
         if self.item is not None:
             self.act.configure(state="normal")
+        if not ok and msg != "Not sent" and not msg.startswith("Downloaded, not sent"):
+            name = (getattr(self, "sending", None) or self.item or {}).get("name", "It")
+            self.show_banner(False, "%s wasn't sent to the %s" % (name, self.m.calc.title),
+                             (msg + "\n" + send_advice(msg, self.m.calc.slug)).strip())
 
 
 def open_bundled_pdf(name, widget=None):
@@ -1961,6 +2206,9 @@ class GetAllDialog(object):
         if after:
             text += "\n\nThen:\n" + "\n".join(after[:10])
         self.say(text.split("\n")[0])
+        sent_ids = {i["id"] for i in reached if i["name"] in summary["sent"]}
+        if sent_ids:  # Their orange checks in the list
+            on_tk(self.sec.frame, self.sec.mark, sent_ids)
         self.ui(lambda: messagebox.showinfo("Send all", text, parent=self.win) if self.alive() else None)
         if self.m.manager is not None:
             self.ui(self.m.manager.refresh)
