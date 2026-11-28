@@ -67,17 +67,58 @@ along the top:
 
 | Button | What it does |
 | --- | --- |
-| **Send files...** | Sends programs and variables (`.8xp`, `.8xv`, `.8xl`, ...) to the running copy (best from its home screen). |
+| **Send files...** | Sends programs and variables (`.8xp`, `.8xv`, `.8xl`, ... or `.89p`, `.89f`, ...) to the running copy (best from its home screen). |
 | **Screenshot** | Saves the copy's screen as a PNG in `CalcSuite files\captures`. |
 | **Start again from the backup** | Boots your ROM afresh with the programs and variables of the backup made with it. What you did in the copy since is replaced; your real calculator isn't touched. |
 | **Open in its own window** | Gives CEmu (or TiEmu) its own normal window again; **Back into the tab** puts it back. The tab strip's **Open in its own window** does the same. |
 | **Show the ROM** | Shows the ROM file in Explorer. |
 | **Close CEmu** | Closes the emulator (CEmu saves where it was first). **Open again** carries on from there. |
-| **CEmu's panels** | Off (the default): CEmu's screen alone. On: CEmu's whole window, its own skin and docks (Variables, Capture, Settings, State, the debugger) and its menu bar. CEmu restarts to change it and carries on where it was. |
-| **Show the calculator skin** (TI-89) | Off (the default): TiEmu's screen alone. On: TiEmu's own picture of the calculator around it (a photo from 2007, scaled to fit). TiEmu restarts to change it. |
+| **CEmu's panels** (TI-84 Plus CE) | Off (the default): CEmu's screen alone. On: CEmu's whole window, its own docks and its menu bar, for what the Keypad can't do: the **Variables** dock (get programs and variables back out of the copy), **State** (more saved states), **Settings** (speed, key bindings), **Capture** (animated recordings) and the debugger. CEmu restarts to change it and carries on where it was. |
+| **−  Fit 200%  +** | The screen's size. **Fit** (the default) is the biggest whole zoom that fits the tab (CEmu 100 to 400 %, TiEmu 1x to 8x); − and + pick a size (remembered for each emulator; never more than fits); click the size for Fit again. |
 
-The side panel has **Keypad**, **Keys** (the emulator's PC keys, the same tables as below) and
-**Guide** (this guide).
+The tab always shows the calculator's screen alone, with CalcSuite's Keypad beside it (TiEmu's
+own picture of the calculator isn't used: the Keypad's keys do the same, with the 2nd, ◆ and
+alpha labels).
+
+Under the bar, the macros you pinned (Macros > **Pin under the screen**) are buttons, as on a
+calculator's tab.
+
+The side panel has the calculator tab's own sections, aimed at the PC copy:
+
+| Section | In the PC copy |
+| --- | --- |
+| **Keypad** | CalcSuite's drawing of the calculator's keys (below). |
+| **Keys** | The emulator's PC keys (the same tables as below). |
+| **Symbols**, **Functions** | Typed into the copy: each symbol or command becomes the keys a person presses for it (the 84's ≤ is 2nd TEST 6, the 89's ∫ is 2nd 7). The 89's Σ has no key of its own (CHAR menu): it says so. |
+| **Get programs** | **Download and send** goes into the copy, with the same banner, run hint and orange check marks (marked for the copy, apart from the calculator). A TI-84 Plus CE program that needs the CE C libraries gets them sent along: CEmu can't be asked which ones it holds while it runs, so the newest go with it (an older copy in it is replaced). **Get all** isn't here (it lists and measures the calculator over its link). |
+| **Macros** | The model's macros (the same list as the calculator's tab: a change shows in both), the Go to ones, pins and Ctrl+1 to Ctrl+9 (while CalcSuite has the keyboard: after a click on the panel), played into the copy. Record keeps the keys pressed with the panel (Keypad, Symbols, Functions, the mouse); keys typed straight into the emulator aren't seen by CalcSuite. |
+| **Guide** | This guide. |
+
+Files, Data, Calculator info and the backups need the calculator's USB link: they aren't on a
+PC copy's tab. The Program editor's **Send to** lists each running PC copy ("TI-84 Plus CE (PC
+copy)", "TI-89 Titanium (PC copy)") after the calculators: **Send and run** sends the program
+into it and starts it (CEmu: its own `--launch`; TiEmu: the Home screen, the name, ENTER).
+
+### The mouse on the screen
+
+As on a calculator's tab (while the tab is shown and CalcSuite is in front; on CEmu with
+CEmu's panels off):
+
+| Mouse | TI-84 Plus CE | TI-89 Titanium |
+| --- | --- | --- |
+| Wheel | ↑ / ↓ | ↑ / ↓ |
+| Shift + wheel | ← / → | ← / → |
+| Double click | ENTER | ENTER |
+| Right click | CLEAR | ESC |
+| Middle click | | HOME |
+| Click | a numbered menu line: moves there and picks it | a toolbar tab: its F key |
+
+A click also gives the emulator the keyboard, as before. How: the emulator's window belongs to
+another program, so CalcSuite watches the mouse over the screen with a low-level mouse hook,
+only while it's needed (that tab shown, CalcSuite in front, the screen alone); there it takes the
+wheel and the right and middle buttons (so CEmu's and TiEmu's own right-click menus don't open)
+and lets left clicks through. With **CEmu's panels** on, or in **Open in its own window**, the
+mouse is the emulator's own again (right-click for its menus).
 
 ### The Keypad
 
@@ -93,12 +134,15 @@ CalcSuite's own PC key for it.
   CalcSuite's own key shortcuts don't take them. A click on the Keypad gives the emulator the
   keyboard too. Switching to another tab hands the keyboard back to CalcSuite; coming back to
   CalcSuite (Alt+Tab) gives it back to the emulator if it had it.
-- **Resizing:** TiEmu's screen follows the tab at once. CEmu's keeps the zoom it started with:
-  the status line says when another one would fit; Close CEmu, then Open again.
+- **Resizing:** TiEmu's screen follows the tab at once. CEmu can't change its screen's size
+  while it runs: when another size fits (the window maximised, or − / +), it restarts at that
+  size once the tab's size has been still for a second, carrying on where it was (the status
+  line says so).
 - **The ✕ on the tab** closes the emulator and the tab. Closing CalcSuite closes the emulators
   it started (CEmu saves its state); emulators you started yourself are never touched.
-- **CEmu's menus:** right-click the calculator's screen (File, Calculator, Capture, Docks,
-  Extras). With **CEmu's panels** on, the menu bar is there too.
+- **CEmu's menus:** turn on **CEmu's panels** (its menu bar; right-click its screen there for
+  File, Calculator, Capture, Docks, Extras), or **Open in its own window** and right-click. With
+  the screen alone in the tab, a right click is the calculator's CLEAR (the mouse, above).
 
 ## CEmu
 
@@ -193,13 +237,13 @@ something CalcSuite was made for.
 
 ### Sending files
 
-CalcSuite: **Send files...** in the tab's bar, or **Start again from the backup** for the
-whole backup. CEmu itself (from its **Sending Files** page,
+CalcSuite: **Send files...** in the tab's bar, **Get programs** in the side panel, the Program
+editor's **Send to** (the PC copy), or **Start again from the backup** for the whole backup. CEmu itself (from its **Sending Files** page,
 <https://github.com/CE-Programming/CEmu/wiki/Sending-Files>):
 
 - drag and drop a file anywhere on CEmu's window,
 - drag and drop a file on the screen to send it to RAM or to the archive,
-- **File > Open** (right-click the screen),
+- **File > Open** (its menu bar, with **CEmu's panels** on),
 - the **Variables** dock (turn on **CEmu's panels**): send a file or resend a recent one;
   `Ctrl+X` resends every checked recent file.
 
@@ -226,6 +270,18 @@ CEmu runs at the real calculator's speed (100%). The **Settings** dock > **Emula
 **Display / Emulation Speed** sets another speed or turns **Throttle** off (as fast as the PC
 can). CalcSuite doesn't change it.
 
+### Its clock
+
+CEmu's clock counts while CEmu runs and stands still while it's closed. Each time the tab's CEmu
+carries on from its saved state, CalcSuite first sets that state's clock to the PC's time of day
+(the real-time clock in CEmu's saved state, `cemu_image.ce`; CEmu 2.0 has no option or command
+for its clock). The date can't be set cleanly: the TI-84 Plus CE's OS (5.4) keeps the date
+itself, not in the clock CEmu saves (tried 2026-11-28: the clock's day counter set to four
+different values, with the calculator turned off and on, MODE > SET CLOCK kept its date while
+the time followed), CEmu 2.0 can't set a clock over its link (that came after 2.0), and typing
+it in MODE > SET CLOCK with keys would go to the Home screen if one key were missed. Set the
+date once in the copy (MODE > SET CLOCK): CEmu keeps it in its state.
+
 ### Its saved state
 
 When CEmu closes (Close CEmu, the tab's ✕, closing CalcSuite) it saves the copy's whole state,
@@ -250,6 +306,7 @@ From CEmu's **Command Line Arguments** page
 | `--send <file>` | A file from the backup (one `--send` per file). |
 | `--id CalcSuite --send <file> --no-reset` | Send files... to the running copy without resetting it. |
 | `--id CalcSuite --screenshot <png>` | Screenshot: the running copy saves its screen. |
+| `--id CalcSuite --launch <name>` | The Program editor's Send and run: CLEAR, PRGM, the name, ENTER in the running copy. |
 | `-t <json> --no-test-dialog` | Test in PC copy (below): CEmu's autotester. |
 
 The page lists more (`--lua-script`, `--ipc-only`, `--keys`, `--usb`) that came after CEmu
@@ -304,10 +361,32 @@ only. A TiEmu installed on the PC isn't used.
 ### Opening the ROM
 
 The first time, CalcSuite has TiEmu turn the ROM into its own image (`tiemu --import
--rom=<your ROM>`, a second), then writes TiEmu's `tiemu.ini` with that image, the view (screen
-alone or skin) and the zoom, and starts it. Your programs aren't sent for you: TiEmu takes one
-file at a time (right-click its screen, **Send file to TiEmu...**); the backup is in `CalcSuite
-files\backups`. TiEmu's own **Save state** (right-click) keeps where you were.
+-rom=<your ROM>`, a second), then writes TiEmu's `tiemu.ini` with that image, the screen alone,
+the zoom and its Quick send file (below), and starts it. Your programs aren't
+sent at the start; **Send files...**, **Get programs** and the editor's **Send to** send them
+(the backup is in `CalcSuite files\backups`). TiEmu's own **Save state** (**Open in its own window**,
+then right-click) keeps where you were.
+
+### Sending files to TiEmu
+
+TiEmu has no command line for a running copy, but it has **Quick send** (its source:
+`popup.c`, `quicksend.c`): `tiemu.ini`'s `qs_enabled=1` and `qs_file=` name one file, and **F10**
+in its window sends that file, without its file dialog. CalcSuite names
+`CalcSuite files\cache\emulators\TiEmu-run\send\calcsuite-send.89g`; to send, it writes the
+files there as one TI-89 group file and presses F10 in TiEmu's window. TiEmu shows
+"Sending var(s)" and the 89's status line says "I/O: RECEIVED". Variables only: a Flash app
+(`.89k`) goes by TiEmu's own **Send file to TiEmu...** (Open in its own window, right-click).
+
+### TiEmu's clock
+
+TiEmu starts the TI-89 Titanium from your ROM each time, and the 89 then starts its clock at
+12:00 AM 01/01/97; TiEmu has no option or command for it. So, a few seconds after TiEmu has
+started in the tab, CalcSuite sets the clock the way TI's own link software does over the
+cable: it sends the 89 its clock as the variable `Clock` (type 0x18: the year, month, day,
+hours, minutes, seconds, MM/DD/YY and 12-hour, as libticalcs' `set_clock` sends it), through
+TiEmu's Quick send. The 89 takes it as a clock setting, not as a variable: nothing is typed,
+nothing lands in your history or in Var-Link. (Tried 2026-11-28: the Apps desktop showed the
+PC's date and time.)
 
 ### TiEmu's keys
 
@@ -354,7 +433,7 @@ TiEmu (2026-11-28): the digits, + × ENTER and HOME.
 
 ### TiEmu's menu
 
-Right-click TiEmu's window (from TiEmu's source, `glade/popup-2.glade`; not checked on 3.03
+In **Open in its own window**, right-click TiEmu's window (from TiEmu's source, `glade/popup-2.glade`; not checked on 3.03
 itself): **Send file to TiEmu...**, **Link**, **Configuration** (save / load), **Calculator
 state** (revert, load, save state images, **Exit and save state**), **Enter debugger**,
 **Reset calc**, **Set ROM**, **Emulator options** (actual speed, LCD update), the view (normal,
@@ -386,6 +465,10 @@ CEmu 2.0 has no option to move it).
 - **The tab says CEmu didn't start, or stays on "starting":** see
   `CalcSuite files\logs\errors.log`; **Try again**. A CEmu you started yourself doesn't get in
   the way (it has another id).
+- **The wheel or a right click does nothing on the screen:** they're CalcSuite's only while
+  the tab is shown and CalcSuite is in front (not with CEmu's panels on).
+- **A symbol or a macro typed the wrong thing:** the copy was on another screen (a menu, a
+  dialog, the 89's Apps desktop); go Home first, as on the calculator.
 - **Keys do nothing:** click into the calculator's screen first (the keyboard goes to whatever
   you clicked last), or use the Keypad. CEmu's keys are the table above, not CalcSuite's keys for
   the real calculator.
