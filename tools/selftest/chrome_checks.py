@@ -203,9 +203,11 @@ def app_checks():
             fr = app.new_tool_frame("zz" + k, "Compare backups of the TI-84 Plus CE")
         root.update()
         w = app.tab_widgets["tool:zza"]
-        f += check(w["name"].cget("text") == "Compare: TI-84 Plus CE" and
-                   w["tip"].text == "Compare backups of the TI-84 Plus CE",
-                   "tab strip: a long tool title shortened, the full one in its tooltip")
+        shown, short = w["name"].cget("text"), "Compare: TI-84 Plus CE"
+        # On a small screen (CI's virtual one) the strip shrinks it further, cut with "…"
+        fits = shown == short or (shown.endswith("…") and short.startswith(shown[:-1].rstrip()))
+        f += check(fits and w["tip"].text == "Compare backups of the TI-84 Plus CE",
+                   "tab strip: a long tool title shortened, the full one in its tooltip (%r)" % shown)
         fr.title("A very long title for a tool tab that would never fit in any tab of the strip")
         root.update()
         name = app.tab_widgets["tool:zzc"]["name"].cget("text")
