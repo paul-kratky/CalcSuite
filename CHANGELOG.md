@@ -54,6 +54,23 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   (checked first) and shows the ROMs folder.
 
 ### Fixed
+- **The tab strip jumped while the window was dragged** (worst with the TI-89 Titanium PC copy
+  tab open beside the calculators' tabs). Every move of the window fitted the tabs again, and each
+  fit unpacked all the tabs and drew every trial size (full, then shorter titles) before the one
+  that fits, so the strip flashed between two layouts many times a second. Now a move changes
+  nothing in the strip: the tabs are fitted only when the window's width changes (once it
+  settles), the fit is worked out before anything is drawn, and a tab that stays isn't
+  unmapped. A frame rate's change of width fits the strip again instead of pushing the last
+  tab under the buttons, and frame rates keep one width (9.8 and 12.3 fps alike).
+- **Tabs are steadier to click.** A press on any part of a tab (its dot, status, the line under
+  it) selects it at once; a small hand movement stays a click (a drag starts after 8 px sideways,
+  scaled for the screen, with the button held 0.15 s); nothing in the strip moves under the mouse
+  while a tab is held; a tab's ✕ closes on release over it (slide off to cancel); the wheel
+  over the ‹ › arrows scrolls the tabs too. A tab's tooltip no longer flickers between the
+  tab's parts and goes away when the window moves.
+- **TiEmu's little splash box** ("3.03") no longer shows on the desktop when the TI-89 Titanium
+  PC copy starts: it's hidden while TiEmu starts. Any other window of TiEmu's own (a question)
+  stays and is noted in errors.log.
 - **Set the clock on a TI-84 Plus CE in 12-hour mode** puts the right AM/PM: the hour is written with the
   display on 24-hour (in 12-hour mode the CE took hour 16 as 4 AM), then the 12-hour display comes back.
 
