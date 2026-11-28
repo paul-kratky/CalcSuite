@@ -1643,6 +1643,8 @@ class App(object):
     """The one window: the tab strip, All screens, a tab per calculator; watches USB"""
 
     def __init__(self):
+        import dark_dialogs
+        dark_dialogs.install()  # Every messagebox / simpledialog box in CalcSuite: our dark one
         self.root = tk.Tk()
         self.root.title("%s %s%s" % (APP_NAME, APP_VERSION,
                                      "" if getattr(sys, "frozen", False) else " (from source)"))
@@ -2258,7 +2260,8 @@ class App(object):
     def pc_copy_tab(self, section, mode):
         """Calculator info > Make a PC copy / Open my PC copy: the calculator's "(PC copy)" tab.
         make: the dump runs in it (steps, one overall bar, Cancel, "Your PC copy is made"), then
-        the emulator starts there; open: the newest copy in its emulator (made first if none)."""
+        the emulator starts there; open: the newest copy in its emulator. With no ROM of the model
+        in this folder (either way): the tab's start page (EmuTab.show_start_page)."""
         import emu_tabs
         import ui_panels
         slug = section.m.calc.slug
@@ -2276,6 +2279,12 @@ class App(object):
                                   (newest.get("info") or {}).get("backup") if newest else None)
             self.emus[key] = tab
         self.show_tab(key)
+        if newest is None and not tab.rom:
+            # No ROM of this model in this folder: the start page (a ROM found elsewhere on this
+            # PC, Make a PC copy, Import a ROM file) instead of going straight to the dump
+            tab.section = section
+            tab.start()
+            return tab
         tab.make_copy(section)
         return tab
 
@@ -2781,6 +2790,8 @@ def already_running():
 
 
 def main():
+    import dark_dialogs
+    dark_dialogs.install()
     if already_running():
         r = tk.Tk()
         r.withdraw()

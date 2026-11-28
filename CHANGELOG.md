@@ -6,6 +6,19 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 
 ### Added
 
+- **Dark question and message boxes.** Every "Start the PC copy?", "Delete from the calculator?",
+  "Replace?", "Backup finished" and the like is CalcSuite's own dark box now, not Windows' light
+  one: a dark title bar, our own icons (the warning amber, the error red), the same buttons. Enter
+  presses the highlighted button, Esc is Cancel / No, Tab and the arrow keys move between them,
+  Ctrl+C copies the text; a long message wraps (a very long one scrolls). New folder, Rename and
+  Program name ask in a dark box too. The file picker stays Windows' own.
+- **A PC copy from a ROM you already have.** When this CalcSuite folder has no ROM of the
+  calculator, its PC copy tab opens on a start page instead of going straight to the dump: **Use
+  a ROM found on this PC** lists the ROMs of that model in other CalcSuite folders (Documents,
+  the ones under Downloads and the Desktop, beside this one) with their OS, date and size, and
+  **Use this one** checks it and copies it in; **Make a PC copy...** (asks first; greyed until
+  the calculator is plugged in); **Import a ROM file...**. PC copies has **Get a PC copy...** for
+  a model with none.
 - **Click to press, no F-row needed.** Every row of the Keys panel presses its calculator keys
   when clicked (F12 → 2nd QUIT, F5 → GRAPH...; lit under the mouse, "Click to press"), and
   **Calculator keys** at its top has the keys that leave screens and open menus with sticky

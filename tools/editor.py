@@ -1812,6 +1812,8 @@ class Editor(object):
 
 def main(argv):
     """Opens the editor on its own (no calculator): python -I tools/editor.py [file]"""
+    import dark_dialogs
+    dark_dialogs.install()
     root = tk.Tk()
     root.withdraw()
     e = open_editor(root, [], None, argv[0] if argv else None)

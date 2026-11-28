@@ -345,7 +345,10 @@ own tab, "TI-84 Plus CE (PC copy)" in CEmu with your programs and variables (OS 
 or "TI-89 Titanium (PC copy)" in TiEmu. Both emulators come with CalcSuite (nothing to install).
 The tab shows the calculator's screen big and sharp; its keys are in the side panel's
 **Keypad**. **PC copies**, beside Write a program, opens any saved copy with no calculator
-plugged in, and imports a ROM file you already have. The Program editor's
+plugged in, and imports a ROM file you already have. With no ROM of that calculator in this
+folder, its PC copy tab starts on a page with three ways to get one: **Use this one** on a ROM
+found in another CalcSuite folder on this PC (copied in, after a check), **Make a PC copy...**
+or **Import a ROM file...**. The Program editor's
 **Test in PC copy** runs a TI-84 Plus CE program there first. The ROM is TI's software from your
 own calculator: it stays on your PC and is never uploaded. Guide (keys, sending files,
 screenshots, TiEmu): [docs/EMULATORS.md](EMULATORS.md); the dump: [docs/PC_COPY.md](PC_COPY.md).

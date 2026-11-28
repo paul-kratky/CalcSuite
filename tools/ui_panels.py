@@ -2850,14 +2850,15 @@ class PcCopyDialog(object):
         th.button(row, "Start the PC copy", self.start).pack(side="left")
         th.button(row, "Cancel", self.close).pack(side="left", padx=(6, 0))
 
-    def start(self):
+    def start(self, confirmed=False):
+        """Start the PC copy (confirmed: Start the PC copy? was answered already)"""
         if not self.m.connected():
             self.status.set("The %s isn't connected: plug it in, switch it on and wait for the "
                             "mirror, then start." % self.title)
             return
-        if not messagebox.askokcancel("Start the PC copy?", "Back up the %s, then run the ROM dump "
-                                      "program on it (%s)?" % (self.title, self.spec["time"]),
-                                      parent=self.win):
+        if not confirmed and not messagebox.askokcancel(
+                "Start the PC copy?", "Back up the %s, then run the ROM dump program on it (%s)?"
+                % (self.title, self.spec["time"]), parent=self.win):
             return
         self.running = True
         self.cancel.clear()
