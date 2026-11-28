@@ -35,6 +35,9 @@ def entry(parent, var, width=20):
                     highlightbackground=th.LINE, highlightcolor=th.ACCENT)
 
 
+_BOXES = []  # Every MacroBox (weak): a calculator's tab and its PC copy's share the model's file
+
+
 def box_for(mirror, folder=None):
     """The calculator's MacroBox (one per Mirror; folder: the self-test's own, not kept)"""
     b = getattr(mirror, "macro_box", None)
@@ -60,6 +63,8 @@ class MacroBox(object):
         self.listeners, self.notes, self.states = [], [], []
         self.load_note = None
         self.load()
+        import weakref
+        _BOXES.append(weakref.ref(self))
 
     # ---- the list ----
     def load(self):
@@ -87,6 +92,14 @@ class MacroBox(object):
             self.say("Couldn't save the macros: %s" % e, status=False)
             ok = False
         self.changed()
+        if ok:  # The same model's other box (the real calculator's tab, the PC copy's) reads it again
+            for ref in list(_BOXES):
+                b = ref()
+                if b is None:
+                    _BOXES.remove(ref)
+                elif b is not self and b.slug == self.slug and b.folder == self.folder:
+                    b.load()
+                    b.changed()
         return ok
 
     def changed(self):
@@ -264,7 +277,11 @@ class MacrosSection(object):
         self.rec_btn.pack(side="left")
         self.keep_pauses = tk.BooleanVar(master=self.frame, value=False)
         th.check(row, "Keep the pauses as waits", self.keep_pauses, bg=th.PANEL).pack(side="left", padx=(10, 0))
+        pc_copy = getattr(self.m, "is_emulator", False)
         self.rec_note = tk.StringVar(master=self.frame, value=(
+            "Record, then press keys with the side panel (Keypad, Symbols, Functions, the mouse on the "
+            "screen): every key is kept. Keys typed straight into the emulator aren't seen by "
+            "CalcSuite. Stop recording, name it, Save." if pc_copy else
             "Record, then use the calculator as usual (keyboard, clicks on the screen, Symbols, paste): "
             "every key is kept. Stop recording, name it, Save."))
         th.hint(inner, textvariable=self.rec_note).pack(fill="x", pady=(6, 0))

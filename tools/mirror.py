@@ -2351,7 +2351,7 @@ class App(object):
         if self.editor is None:
             self.editor_frame = tk.Frame(self.content, bg=th.BG)
             self.make_tab_button("editor", "Program editor")
-            self.editor = editor.Editor(self.root, list(self.mirrors.values()), initial_target, path,
+            self.editor = editor.Editor(self.root, self.send_targets(), initial_target, path,
                                         host=self)
         else:
             if initial_target is not None:
@@ -2667,6 +2667,14 @@ class App(object):
                 return None  # A dialog
             pid = self.current if self.current != "all" else self.target
         m = self.mirrors.get(pid)
+        emu = getattr(self, "emus", {}).get(pid)
+        if m is None and emu is not None and getattr(emu, "target", None) is not None:
+            # A PC copy's tab with CalcSuite's keyboard (not the emulator's): its macros' hotkeys
+            if (ev.state & 0x4) and not (ev.state & 0x1) and ev.keysym in tuple("123456789"):
+                box = getattr(emu, "macro_box", None)
+                if box is not None and box.hotkey(int(ev.keysym), emu.frame):
+                    return "break"
+            return None
         if m is None:
             return None
         # Ctrl+1..9: a macro's hotkey, only on that calculator's own tab (not All screens)
@@ -2706,6 +2714,15 @@ class App(object):
         if self.closed.get(m.calc.pid) is False:
             self.reopen_calc_tab(m.calc.pid, select=False)
 
+    def send_targets(self):
+        """What the Program editor can send to: the calculators on USB, then the PC copies'
+        emulators open in their tabs (emu_target.EmuTarget)"""
+        out = list(self.mirrors.values())
+        for _k, t in sorted(getattr(self, "emus", {}).items()):
+            if getattr(t, "target", None) is not None:
+                out.append(t.target)
+        return out
+
     def add(self, calc):
         m = Mirror(self, calc)
         self.mirrors[calc.pid] = m
@@ -2713,7 +2730,7 @@ class App(object):
         self.tabs[calc.pid] = Tab(self, m)
         self.all.add(m)
         if self.editor is not None:  # The editor's Send targets follow
-            self.editor.calculators_changed(self.mirrors.values())
+            self.editor.calculators_changed(self.send_targets())
         if self.target is None:
             self.target = calc.pid
         self.all.update()
@@ -2741,11 +2758,12 @@ class App(object):
 
     def tick(self):
         if self.editor is not None:  # A calculator connected or lost: the editor's Send follows
-            sig = tuple((pid, m.connected()) for pid, m in sorted(self.mirrors.items()))
+            sig = tuple((pid, m.connected()) for pid, m in sorted(self.mirrors.items())) + tuple(
+                (k, t.target.connected()) for k, t in sorted(self.emus.items()) if getattr(t, "target", None))
             if sig != getattr(self, "editor_sig", None):
                 self.editor_sig = sig
                 try:
-                    self.editor.calculators_changed(self.mirrors.values())
+                    self.editor.calculators_changed(self.send_targets())
                 except Exception:
                     log_error("updating the editor's calculators")
         for pid, m in list(self.mirrors.items()):

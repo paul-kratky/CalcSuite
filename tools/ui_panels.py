@@ -1092,6 +1092,7 @@ class GuideSection(object):
         own = getattr(panel, "guide", None)
         if own:
             self.guide_file, self.pdf = (own[0], own[1]), own[2]
+            self.m = None  # A guide that isn't one calculator's (the PC copies'): no Send
         else:
             self.guide_file, self.pdf = GUIDES[self.m.calc.slug], PDF_GUIDES[self.m.calc.slug]
         self.frame = tk.Frame(parent, bg=th.PANEL)
@@ -1226,8 +1227,14 @@ ON_CALC = {}
 
 
 def calc_key(m):
-    """One calculator, for the session's marks (CalcSuite has one link per model)"""
-    return m.calc.slug
+    """One calculator, for the session's marks (CalcSuite has one link per model; a PC copy
+    has its own: emu:ti84)"""
+    return getattr(m, "mark_key", None) or m.calc.slug
+
+
+def is_pc_copy(m):
+    """The target is a PC copy's emulator (emu_target.EmuTarget), not a calculator on USB"""
+    return bool(getattr(m, "is_emulator", False))
 
 
 def check_image(widget, colour, size=14):
@@ -1332,7 +1339,8 @@ class ProgramsSection(object):
         self.act.pack(side="left")
         self.info_btn = th.button(bar, "Info page", self.open_info, state="disabled")
         self.info_btn.pack(side="left", padx=(6, 0))
-        th.button(bar, "Get all...", self.get_all).pack(side="right")
+        if not is_pc_copy(self.m):  # Get all lists and fits on the calculator over its link
+            th.button(bar, "Get all...", self.get_all).pack(side="right")
         self.bar = bar
         # The completion banner: what was sent and how to run it, or what went wrong and what to
         # do; it stays until the next send or its ×
@@ -1411,8 +1419,8 @@ class ProgramsSection(object):
         """Once a session, when the panel is shown with the calculator connected: which items
         are on it already (only those whose download is in the cache: no network). Worker
         thread; marks on Tk's."""
-        if self.listed or not self.m.connected():
-            return
+        if self.listed or not self.m.connected() or is_pc_copy(self.m):
+            return  # (An emulator can't be asked what it holds)
         self.listed = True
         m, slug = self.m, self.m.calc.slug
 
@@ -1586,8 +1594,10 @@ class ProgramsSection(object):
             return
         if not self.m.connected():
             self.status.set("The %s isn't connected" % self.m.calc.title)
-            self.show_banner(False, "Not sent: the %s isn't connected" % self.m.calc.title,
-                             "Plug it in with a data cable and switch it on, then try again.")
+            self.show_banner(False, "Not sent: the %s isn't %s" % (
+                self.m.calc.title, "running" if is_pc_copy(self.m) else "connected"),
+                "Open the PC copy in its tab (Open again), then try again." if is_pc_copy(self.m) else
+                "Plug it in with a data cable and switch it on, then try again.")
             return
         flag, note = plib.needs_old_os(i, self.m.calc.slug, self.m.info.get("os"))
         if flag and not messagebox.askyesno("Assembly program", note + "\n\nSend it anyway?",
@@ -1612,7 +1622,11 @@ class ProgramsSection(object):
             local = self.save_local(i, files)
             libs = None
             need = plib.libs_needed(i, files, self.all_items)
-            if need:  # The CE C libraries (or capnhook): on the calculator, new enough?
+            if need and is_pc_copy(self.m):
+                # CEmu can't be asked which libraries it holds while it runs: they go along
+                # (the newest; an older copy in the PC copy is replaced)
+                libs = (plib.lib_problems(need, {}), need, "along")
+            elif need:  # The CE C libraries (or capnhook): on the calculator, new enough?
                 self.say("Checking the %s's libraries..." % self.m.calc.title)
                 import send_ti
                 try:
@@ -1654,6 +1668,30 @@ class ProgramsSection(object):
         problems = libs[0] if libs else None
         if libs and problems is None:  # The libraries couldn't be checked: say so, send anyway
             self.status.set("Couldn't check the calculator's libraries (%s)" % libs[1])
+        if problems and len(libs) > 2:  # A PC copy: the libraries go along, nothing asked
+            fix = plib.lib_items_for(problems, self.all_items)
+            if not messagebox.askyesno("Send to the %s?" % m.calc.title, "Send %s%s to the %s, with %s "
+                                       "(downloaded from GitHub, checked by SHA-256)?\n\nThe PC copy can't "
+                                       "be asked which libraries it has, so they're sent along; an older "
+                                       "copy in it is replaced." % (
+                                           names, more, m.calc.title, plib.libs_names(
+                                               {"needs_libs": {n: 0 for n, _h, _w in problems}}, self.all_items)),
+                                       parent=self.frame):
+                self.done(False, "Downloaded, not sent (it's kept in %s)" % plib.CACHE)
+                return
+            self.status.set("Downloading the libraries...")
+
+            def work_along():
+                extra = []
+                try:
+                    for f in fix:
+                        extra += self.save_local(f, plib.fetch_files(f))
+                except Exception as e:
+                    self.ui(self.done, False, "Couldn't get the libraries: %s" % e)
+                    return
+                self.ui(self.send_now, item, extra + local, [f["id"] for f in fix])
+            threading.Thread(target=work_along, daemon=True).start()
+            return
         if problems:
             fix = plib.lib_items_for(problems, self.all_items)
             what = plib.libs_names({"needs_libs": {n: 0 for n, _h, _w in problems}}, self.all_items)
@@ -1718,6 +1756,10 @@ class ProgramsSection(object):
                 lib_names |= {cf.name_text(n) for _f, n, _t in wanted}
             else:
                 names += [cf.name_text(n) for n in kind]
+        if is_pc_copy(m):  # Into the emulator (its own send: emu_target.py)
+            self.status.set("Sending %d file(s) to the %s..." % (len(prepared), m.calc.title))
+            m.send_files([ti for ti, _w in prepared], lambda ok, msg: self.ui(finish, ok, msg))
+            return
         send_ti.send_prepared(m, prepared, finish, replace_ok=lib_names)
 
     def finished(self, item, lib_ids, ok, msg, names):

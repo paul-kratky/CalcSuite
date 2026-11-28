@@ -180,10 +180,8 @@ def settings_checks():
                    "CEmu: its screen alone, without its skin, at the tab's scale, written again every start")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    sw, sh = et.tiemu_size(1000, 700, True)
-    f += check(et.tiemu_size(800, 900, False) == (800, 500) and sw <= 1000 and 695 <= sh <= 700 and
-               et.tiemu_size(220, 492, True)[0] == 219,
-               "TiEmu's size: whole zooms of the screen; the skin fits (never exactly 1x or 2x)")
+    f += check(et.tiemu_zoom(800, 900) == 5 and et.tiemu_zoom(100, 50) == 1,
+               "TiEmu's size: whole zooms of the screen")
     return f
 
 

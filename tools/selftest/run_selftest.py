@@ -223,6 +223,8 @@ def main():
     failures += pc_copy_checks.main()
     import emu_checks  # The PC copy's emulator tab, its guide, Test in PC copy: faked windows and CEmu
     failures += emu_checks.main()
+    import emu_panel_checks  # The PC copy tab's panel: Symbols, Macros, Programs into the emulator, mouse, zoom, clock
+    failures += emu_panel_checks.main()
     import emu_bundle_checks  # The emulators as files (pinned, laid out), the Keypad, PC copies with no calculator
     failures += emu_bundle_checks.main()
     import info_checks  # Info always ends: the doctor's queries, a silent link, waiting requests

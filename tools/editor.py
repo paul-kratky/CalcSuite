@@ -520,10 +520,13 @@ class Editor(object):
                 continue
             on = m.connected() if hasattr(m, "connected") else True
             name = (getattr(m, "info", {}) or {}).get("name", "").replace("_", " ")
+            emu = getattr(m, "is_emulator", False)  # A PC copy's emulator (emu_target.py)
             label = "%s%s%s" % (calc.title, " (%s)" % name if name and name != calc.title else "",
-                                "" if on else " - not connected")
+                                "" if on else " - not running" if emu else " - not connected")
             out.append((label, m, lang))
-        have = {LANG_OF_SLUG.get(m.calc.slug) for m in self.mirrors}
+        # The calculators on USB first, then the PC copies (try a program on the copy first)
+        out.sort(key=lambda t: bool(getattr(t[1], "is_emulator", False)))
+        have = {LANG_OF_SLUG.get(m.calc.slug) for m in self.mirrors if not getattr(m, "is_emulator", False)}
         for slug, title in MODELS:
             lang = LANG_OF_SLUG[slug]
             if lang not in have:
@@ -606,6 +609,8 @@ class Editor(object):
         if m is None or LANG_OF_SLUG.get(m.calc.slug) != self.lang:
             return "Plug in a %s to send" % title
         if hasattr(m, "connected") and not m.connected():
+            if getattr(m, "is_emulator", False):
+                return "The %s isn't running: open it in its tab" % m.calc.title
             return "The %s isn't connected yet" % m.calc.title
         return None
 
@@ -1652,6 +1657,8 @@ class Editor(object):
     def run_keys(self, m, name, args=""):
         """The key commands that start a program: [(line)]"""
         calc = m.calc
+        if calc.slug == "ti84" and getattr(m, "is_emulator", False):
+            return ["launch " + name]  # CEmu's own --launch: CLEAR, PRGM, the name, ENTER
         if calc.slug == "ti84":
             # Quit, Clear, Clear, the prgm token, the name (pc_copy.py starts ZZDUMP the same way)
             codes = [0x40, 0x09, 0x09, 0xDA]

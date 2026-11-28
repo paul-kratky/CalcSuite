@@ -6,6 +6,31 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 
 ### Added
 
+- **The PC copy's tab has the calculator tab's tools.** Its side panel has **Symbols**,
+  **Functions**, **Get programs** and **Macros** besides the Keypad, Keys and Guide, typing and
+  sending into CEmu or TiEmu instead of the calculator: no going back and forth. Symbols and
+  commands become the keys a person presses for them (the 84's ≤ is 2nd TEST 6); Download and
+  send goes into the copy with the same banner, run hint and check marks (a CE program that
+  needs the C libraries gets them sent along: CEmu can't be asked which it has); the model's
+  macros (one list with the calculator's tab), the Go to ones, pins under the bar and Ctrl+1..9.
+  Files, Data, Calculator info and backups need the USB link and aren't there. The Program
+  editor's **Send to** lists each running PC copy after the calculators (Send and run starts the
+  program there). **Send files...** works for TiEmu too (its Quick send: one group file, F10).
+- **The mouse on the PC copy's screen**, as on a calculator's tab: wheel ↑/↓ (Shift: ←/→),
+  double click ENTER, right click CLEAR (84) / ESC (89), middle click HOME (89), a click on an 84
+  menu line picks it, a click on an 89 toolbar tab presses its F key.
+- **The PC copy's screen size.** It's chosen once the tab has its real size (a 1210 x 800 window
+  now gets CEmu at 200 %, not 100 %), follows the window (CEmu restarts at the new size a second
+  after the resizing stops, carrying on where it was) and has **−  Fit  +** in the bar
+  (remembered per emulator).
+- **The PC copies' clocks.** TiEmu's TI-89 Titanium gets the PC's date and time a few seconds
+  after it starts (the 89's clock sent as TI's link software does, through TiEmu's Quick send:
+  nothing typed, nothing in the history). CEmu's time of day is set to the PC's each time it
+  carries on from its saved state; its date can't be (the CE's OS keeps it apart from the clock
+  CEmu saves: EMULATORS.md says what was tried).
+- **The PC copy tab shows the screen alone.** TiEmu's own picture of the calculator (Show the
+  calculator skin) is gone: the Keypad does the same. CEmu's panels stay, for what the Keypad
+  can't do (getting variables back out, states, speed, recordings, the debugger).
 - **Close a calculator's tab.** Every calculator's tab has a **✕**, plugged in or not, and so
   has its screen in All screens: the tab and its screen go, and CalcSuite lets go of the
   calculator (no pictures, no keep-alive keys; it's free for TI's software). **+** after the tabs

@@ -182,7 +182,9 @@ macro with the link's own message.
 
 **Pin under the screen** puts a macro (yours or a Go to) as a button after Copy answer;
 **Unpin** takes it away. **Hotkey ▾** gives it **Ctrl+1** to **Ctrl+9**: on that calculator's
-tab the key plays it (not on All screens, not while you type into a box, not inside a PC copy).
+tab the key plays it (not on All screens, not while you type into a box). A PC copy's tab has
+the same Macros, pins and hotkeys, played into the emulator (the hotkeys while CalcSuite has the
+keyboard: after a click on its panel, not while you type into the emulator).
 A key another macro has moves to this one after you say yes. Pins and hotkeys are saved with
 the macros; the Keys panel lists the hotkeys.
 
@@ -351,8 +353,13 @@ Both are in **Calculator info**, and both back up the whole calculator first (in
 `CalcSuite files\backups\roms\`, removes what it put on the calculator, and runs the copy in its
 own tab, "TI-84 Plus CE (PC copy)" in CEmu with your programs and variables (OS 5.4 or older),
 or "TI-89 Titanium (PC copy)" in TiEmu. Both emulators come with CalcSuite (nothing to install).
-The tab shows the calculator's screen big and sharp; its keys are in the side panel's
-**Keypad**. **PC copies**, beside Write a program, opens any saved copy with no calculator
+The tab shows the calculator's screen big and sharp (**−** / **+** in its bar pick the size;
+**Fit**, the default, is the biggest that fits); its keys are in the side panel's **Keypad**.
+The side panel also has **Symbols**, **Functions**, **Get programs** and **Macros**, as on the
+calculator's tab, typing and sending into the PC copy instead (no need to go back and forth),
+and the mouse on its screen works as on a calculator's tab (wheel, double click, right click, a
+click on an 89 toolbar tab or an 84 menu line). The Program editor's **Send to** lists the
+running PC copies next to the calculators, so a program can be tried on the copy first. **PC copies**, beside Write a program, opens any saved copy with no calculator
 plugged in, and imports a ROM file you already have. With no ROM of that calculator in this
 folder, its PC copy tab starts on a page with three ways to get one: **Use this one** on a ROM
 found in another CalcSuite folder on this PC (copied in, after a check), **Make a PC copy...**

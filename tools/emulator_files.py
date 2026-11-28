@@ -230,24 +230,34 @@ def tiemu_env(gtk_dir, exe, home=None):
             "GTK_EXE_PREFIX": gtk_dir, "GTK_DATA_PREFIX": gtk_dir}
 
 
-def set_tiemu_ini(path, img, skin=None, zoom=None):
+def tiemu_quicksend_file(run_root=None):
+    """The one file TiEmu's Quick send sends (F10 in its window, tiemu.ini qs_file=): CalcSuite
+    writes what it sends to TiEmu there (a TI-89 group file, emu_target.py), then presses F10"""
+    return os.path.join(run_root or os.path.join(cache_root(), "TiEmu-run"), "send", "calcsuite-send.89g")
+
+
+def set_tiemu_ini(path, img, skin=None, zoom=None, quicksend=None):
     """TiEmu's configuration (tiemu.ini beside its exe, its own format: key=value lines) with
     img_file= this image, and (when given) skin= on/off and view_mode=custom (zoom): the LCD's
     scale (rcfile.c); TiEmu's other settings (its Save config) are kept. The zoom is written
-    as a whole number: TiEmu reads it with the C locale's sscanf, where "1,5" and "1.5" differ."""
+    as a whole number: TiEmu reads it with the C locale's sscanf, where "1,5" and "1.5" differ.
+    quicksend: Quick send on with that file (qs_enabled, qs_file: rcfile.c), so F10 in TiEmu's
+    window sends it without TiEmu's file dialog."""
     try:
         with open(path, encoding="latin-1") as fh:
             lines = fh.read().splitlines()
     except OSError:
         lines = ["version=%s" % PINS["tiemu"]["version"]]
     drop = ("img_file=", "rom_file=", "tib_file=") + (("skin=",) if skin is not None else ()) + \
-        (("view_mode=",) if zoom is not None else ())
+        (("view_mode=",) if zoom is not None else ()) + (("qs_enabled=", "qs_file=") if quicksend else ())
     lines = [l for l in lines if not l.startswith(drop)]
     lines.append("img_file=%s" % img)
     if skin is not None:
         lines.append("skin=%d" % (1 if skin else 0))
     if zoom is not None:
         lines.append("view_mode=custom (%d.00)" % max(1, int(zoom)))
+    if quicksend:
+        lines += ["qs_enabled=1", "qs_file=%s" % quicksend]
     with open(path, "w", encoding="latin-1", newline="\r\n") as fh:
         fh.write("\n".join(lines) + "\n")
 
@@ -277,7 +287,8 @@ def tiemu_prepare(rom, run=subprocess.run, src=None, run_root=None, skin=None, z
         if not os.path.isfile(img):
             raise EmulatorFilesError("TiEmu didn't turn the ROM into its image (it ended with %s)"
                                      % getattr(r, "returncode", "?"))
-    set_tiemu_ini(os.path.join(os.path.dirname(exe), "tiemu.ini"), img, skin, zoom)
+    set_tiemu_ini(os.path.join(os.path.dirname(exe), "tiemu.ini"), img, skin, zoom,
+                  quicksend=tiemu_quicksend_file(run_root))
     return [exe], env
 
 
