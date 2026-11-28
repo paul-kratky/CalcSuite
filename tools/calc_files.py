@@ -657,7 +657,12 @@ def number_text(v, float_mark=False):
     d = Decimal(v)
     if d == 0:
         return "0." if float_mark else "0"
-    t = _C14.plus(d)
+    try:
+        t = _C14.plus(d)
+    except ArithmeticError:  # decimal's Overflow / Underflow: a pasted 32E1555555555553 (fuzz)
+        raise ValueError("%s is too big or too small for a calculator" % format(d, ".3E"))
+    if t == 0:  # So small it rounds to nothing (1E-1555555555553): plain zero, not 0E-1000012
+        return "0." if float_mark else "0"
     adj = t.adjusted()
     if -5 <= adj < 15:
         s = format(t, "f")

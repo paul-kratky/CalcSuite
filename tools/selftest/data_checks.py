@@ -56,6 +56,21 @@ def r14(v):
 
 # ---- Numbers ----
 
+def overflow_checks():
+    """A pasted number far out of range is refused cleanly (fuzz, 2026-11-28: "32E1555555555553i"
+    made number_text raise decimal.Overflow, not ValueError); one too small reads 0"""
+    f = 0
+    try:
+        cf.number_text(cf.parse_number("32E1555555555553i"), True)
+        ok = False
+    except ValueError as e:
+        ok = "too big" in str(e)
+    f += check(ok, "number: 32E1555555555553i is refused with a ValueError, not an Overflow")
+    f += check(cf.number_text(cf.parse_number("1E-1555555555553")) == "0",
+               "number: 1E-1555555555553 reads as 0 (not 0E-1000012)")
+    return f
+
+
 def number_checks():
     f = 0
     # Bytes from a TI-84 Plus CE backup (A = 16, B = 9, L1 = {1}) and from TI-89 Titanium OS 3.10
@@ -566,7 +581,7 @@ def ui_checks():
 
 
 def main():
-    f = number_checks() + text_checks() + grid_checks() + name_checks() + ui_checks()
+    f = number_checks() + overflow_checks() + text_checks() + grid_checks() + name_checks() + ui_checks()
     return f
 
 
