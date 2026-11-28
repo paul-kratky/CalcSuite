@@ -50,7 +50,7 @@ a = Analysis(
                    'reference', 'pc_copy', 'editor', 'code_check', 'paths', 'tns_writer',
                    'solver_builder', 'solver_ui', 'picture_window', 'picture_load', 'picture_formats',
                    'data_bridge', 'tool_tabs', 'macros', 'macros_ui', 'emulator_files', 'keypad_draw',
-                   'pc_copies', 'emu_tabs', 'emu_host', 'emulator_keys'],
+                   'pc_copies', 'emu_tabs', 'emu_host', 'emulator_keys', 'dark_dialogs'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

@@ -608,6 +608,8 @@ def open_for(mirror, kit):
 
 
 if __name__ == "__main__":
+    import dark_dialogs
+    dark_dialogs.install()
     root = tk.Tk()
     root.withdraw()
     w = PictureWindow(root, path=sys.argv[1] if len(sys.argv) > 1 else None)

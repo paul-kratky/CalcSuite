@@ -237,6 +237,8 @@ def main():
     failures += data_checks.main()
     import chrome_checks  # The window: screen size, tab titles, dragging tabs, smooth strip icons, app icon
     failures += chrome_checks.main()
+    import dialog_checks  # The dark boxes (Tk's answers, modal, installed) and the PC copy tab's start page
+    failures += dialog_checks.main()
     import input_checks  # Remote keys (89 diamond, macros, Keys panel clicks), More, Copy screen, captures
     failures += input_checks.main()
     import transfer_checks  # Get programs (libraries, banner, checks), the 89's Home, the CE's clock

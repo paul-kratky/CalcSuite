@@ -442,6 +442,7 @@ class EmuTab(object):
         for b in (self.btn_send, self.btn_shot, self.btn_pop, self.btn_close):
             b.configure(state="disabled")  # Until the emulator runs (changed() turns them on)
         self.copy_view = None    # The PC copy being made, shown in this tab (ui_panels.PcCopyDialog)
+        self.start_page = None   # No ROM of this model here yet: where to get one (pc_copies.StartPage)
         self.section = None      # The calculator's Calculator info section it was made from
         self.layout_change = None  # CEmu's panels on/off: the layout to set when CEmu starts next
         self.panels_var = tk.BooleanVar(master=self.frame, value=bool(load_state().get("panels")))
@@ -604,9 +605,9 @@ class EmuTab(object):
         if self.copy_view is not None:
             return  # A PC copy is being made here: the emulator starts when it's done
         if not self.rom:
-            self.message("There's no PC copy of the %s yet." % TITLES[self.slug],
-                         [("Make a PC copy...", self.make_copy)] if self.section is not None else [])
+            self.show_start_page()
             return
+        self.drop_start_page()
         import pc_copy
         if self.slug == "ti84":
             exe = pc_copy.cemu_path()
@@ -1002,9 +1003,42 @@ class EmuTab(object):
             self.status.set("CEmu starts with %s next time." % ("its panels" if on else "just the calculator"))
 
     # ---- Making the PC copy, here in the tab ----
-    def make_copy(self, section=None, mode="make"):
+    # ---- No ROM here yet: the start page ----
+    def show_start_page(self):
+        """This folder has no ROM of the model: a ROM found elsewhere on this PC, Make a PC copy,
+        Import a ROM file (pc_copies.StartPage), in the tab"""
+        import pc_copies
+        if self.start_page is not None and self.start_page.alive():
+            self.start_page.frame.lift()
+            return
+        self.note.place_forget()
+        self.start_page = pc_copies.StartPage(self.stage, self, self.start_page_rom, self.start_page_make)
+        self.start_page.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.start_page.frame.lift()
+        self.status.set("No PC copy of the %s in this CalcSuite folder yet." % TITLES[self.slug])
+        self.set_dot("absent")
+
+    def drop_start_page(self):
+        if self.start_page is not None:
+            self.start_page.destroy()
+            self.start_page = None
+
+    def start_page_rom(self, path):
+        """Use this one / Import a ROM file: the ROM is in this folder now; the emulator starts"""
+        self.drop_start_page()
+        self.rom, self.backup = path, None
+        self.status.set("")
+        self.start()
+
+    def start_page_make(self, section):
+        """Make a PC copy (already confirmed): the dump runs in this tab"""
+        self.drop_start_page()
+        self.make_copy(section, confirmed=True)
+
+    def make_copy(self, section=None, mode="make", confirmed=False):
         """Make a PC copy (Calculator info): the steps, one overall bar, Cancel and the result in
-        this tab (ui_panels.PcCopyDialog, embedded); once it's made the emulator starts here"""
+        this tab (ui_panels.PcCopyDialog, embedded); once it's made the emulator starts here.
+        confirmed: Start the PC copy? was answered already (the start page): it starts at once."""
         import ui_panels
         section = section or self.section
         if section is None:
@@ -1018,6 +1052,7 @@ class EmuTab(object):
                     "of the %s?" % (self.name, TITLES[self.slug]), parent=self.app.root):
                 return
             self.close_emulator()
+        self.drop_start_page()
         self.note.place_forget()
         holder = tk.Frame(self.stage, bg=th.BG)
         holder.place(relx=0, rely=0, relwidth=1, relheight=1)
@@ -1026,6 +1061,8 @@ class EmuTab(object):
         self.set_dot("connecting")
         self.copy_view = ui_panels.PcCopyDialog(section, mode, parent=holder, on_made=self.copy_made,
                                                 on_close=self.copy_closed)
+        if confirmed and mode == "make":
+            self.copy_view.start(confirmed=True)
 
     def _drop_copy_view(self):
         self.copy_view = None
@@ -1050,7 +1087,8 @@ class EmuTab(object):
                          [("Open it", lambda: self.start())])
             self.status.set("")
         else:
-            self.message("No PC copy was made.", [("Make a PC copy...", self.make_copy)])
+            self.show_start_page()
+            self.status.set("No PC copy was made.")
         self.set_dot("absent")
 
     def show_rom(self):

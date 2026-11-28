@@ -591,7 +591,9 @@ class SolverPanel(tk.Frame):
 
 def main(argv):
     """On its own: an editor without calculators behind it (Save, Open in the editor)"""
+    import dark_dialogs
     import editor as ed
+    dark_dialogs.install()
     root = tk.Tk()
     root.withdraw()
     e = ed.open_editor(root, [], None)
