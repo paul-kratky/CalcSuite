@@ -144,7 +144,8 @@ def strip_icon_checks():
 
 
 def app_icon_checks():
-    """assets/app.ico's small drawings: everything a pixel inside the tile, edges on the grid"""
+    """assets/app.ico's small drawings (icon v2, the owner's pick 2026-11-28: no tile): drawn on
+    whole pixels, only the shapes' own corners blended; the calculator and the screen both there"""
     f = 0
     try:
         from PIL import Image
@@ -157,23 +158,14 @@ def app_icon_checks():
     for size in (16, 20, 24, 32):
         im = ico.ico.getimage((size, size)).convert("RGBA")
         px = im.load()
-        ring = all(px[x, y][3] == 0 for x in range(size) for y in range(size)
-                   if x in (0, size - 1) or y in (0, size - 1))
-        inside = True
-        for y in range(size):
-            for x in range(size):
-                r, g, b, a = px[x, y]
-                if a and r > 150 and g < 160:  # The orange calculator: a full tile pixel round it
-                    for dy in (-1, 0, 1):
-                        for dx in (-1, 0, 1):
-                            if px[x + dx, y + dy][3] < 255:
-                                inside = False
-        # Pixel-aligned: blended (part-transparent) pixels only at the tile's rounded corners
-        c = size // 4 + 1
-        crisp = all(px[x, y][3] in (0, 255) for x in range(size) for y in range(size)
-                    if c <= x < size - c or c <= y < size - c)
-        f += check(ring and inside and crisp,
-                   "app icon %d px: a clear edge, the calculator inside the tile, no half pixels" % size)
+        part = sum(1 for x in range(size) for y in range(size) if 0 < px[x, y][3] < 255)
+        orange = sum(1 for x in range(size) for y in range(size)
+                     if px[x, y][3] == 255 and px[x, y][0] > 200 and 90 < px[x, y][1] < 150)
+        grey = sum(1 for x in range(size) for y in range(size)
+                   if px[x, y][3] == 255 and abs(px[x, y][0] - px[x, y][2]) < 30 and px[x, y][0] > 100)
+        f += check(part <= 8 and orange > size * size // 6 and grey >= size,
+                   "app icon %d px: on whole pixels (%d blended, the corners), calculator and screen drawn"
+                   % (size, part))
     return f
 
 
