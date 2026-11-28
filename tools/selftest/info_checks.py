@@ -346,12 +346,36 @@ def mirror_checks():
     return f
 
 
+def restore_checks():
+    """restore_ti: when Windows binds WinUSB again by itself (the Nspire, a generic package),
+    the result says so instead of "ok" (bench, 2026-11-28)"""
+    import calc_doctor
+    f = 0
+    real = calc_doctor._run_fix
+    try:
+        calc_doctor._run_fix = lambda *a, **k: {"ok": True, "result": "ok", "errors": [],
+                                                "steps": ["deleted oem55.inf", "driver now: WinUSB"]}
+        r = calc_doctor.restore_ti("e022")
+        f += check(r["result"] == "still-winusb" and calc_doctor.STILL_WINUSB in r["steps"],
+                   "restore_ti: WinUSB straight back (the Nspire) is 'still-winusb', not 'ok'")
+        calc_doctor._run_fix = lambda *a, **k: {"ok": True, "result": "ok", "errors": [],
+                                                "steps": ["deleted oem37.inf", "driver now: none"]}
+        f += check(calc_doctor.restore_ti("e004")["result"] == "ok",
+                   "restore_ti: a driver really taken off stays 'ok'")
+        r = calc_doctor.restore_ti("e022", dry_run=True)
+        f += check(r["result"] == "ok", "restore_ti: a dry run isn't relabelled")
+    finally:
+        calc_doctor._run_fix = real
+    return f
+
+
 def main():
     import gc
     # Tk objects other suites left behind are freed now, on Tk's thread: freed later by a
     # collection that happens to run on one of these checks' worker threads, Tcl aborts
     gc.collect()
-    f = run_checks() + diagnose_checks() + session_checks() + window_checks() + mirror_checks()
+    f = (run_checks() + diagnose_checks() + session_checks() + window_checks() + mirror_checks() +
+         restore_checks())
     gc.collect()
     return f
 

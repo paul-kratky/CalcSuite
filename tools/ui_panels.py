@@ -2596,6 +2596,11 @@ class InfoSection(object):
     def fixed(self, res):
         if res.get("cancelled"):
             msg = "Not changed (the admin prompt was declined)"
+        elif res.get("ok") and res.get("result") == "still-winusb":
+            import calc_doctor
+            msg = "Not given back: " + calc_doctor.STILL_WINUSB
+            messagebox.showinfo("The driver is still WinUSB", calc_doctor.STILL_WINUSB,
+                                parent=self.frame)
         elif res.get("ok"):
             msg = "Done: %s" % res.get("result")
         else:

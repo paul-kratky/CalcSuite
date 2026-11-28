@@ -613,10 +613,25 @@ def install_winusb(pid, dry_run=False, timeout_s=300):
     return _run_fix("install-winusb", pid, dry_run, timeout_s)
 
 
+STILL_WINUSB = ("Windows put WinUSB straight back on it: the calculator asks for WinUSB itself "
+                "(the TI-Nspire CX II does), and a generic WinUSB package on this PC (from "
+                "Zadig or libwdi, \"winusb_generic_device.inf\") matches every device that asks. "
+                "It needs no CalcSuite driver. To hand it to TI's software, remove that generic "
+                "package in Device Manager (the calculator > Driver > Uninstall device, with "
+                "\"delete the driver\" ticked); other WinUSB gadgets may use it too.")
+
+
 def restore_ti(pid, dry_run=False, timeout_s=300):
     """Takes CalcSuite's (or Zadig's) WinUSB driver off that calculator so Windows hands it
-    back to TI's driver, if TI's software installed one. Admin prompt; blocks."""
-    return _run_fix("restore-ti", pid, dry_run, timeout_s)
+    back to TI's driver, if TI's software installed one. Admin prompt; blocks.
+    When Windows binds WinUSB again by itself (bench, TI-Nspire CX II, 2026-11-28: a generic
+    libwdi package matched its WinUSB-compatible ID), result is "still-winusb", not "ok"."""
+    out = _run_fix("restore-ti", pid, dry_run, timeout_s)
+    if not dry_run and out.get("ok") and any(s.strip().lower() == "driver now: winusb"
+                                             for s in out.get("steps", [])[-2:]):
+        out["result"] = "still-winusb"
+        out["steps"].append(STILL_WINUSB)
+    return out
 
 
 # ---------- command line ----------
