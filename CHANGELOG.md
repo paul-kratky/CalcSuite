@@ -45,6 +45,8 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   capnhook v1.1, each pinned by SHA-256) and sends it first.
 
 ### Changed
+- **New app icon** (v2, the owner's pick): the PC screen outline and the orange calculator, no tile, filling
+  the square; 16, 20, 24 and 32 px drawn on whole pixels so it stays sharp in the title bar and taskbar.
 
 - **PC copies: the emulators come with CalcSuite.** CEmu 2.0 and TiEmu 3.03 (with the GTK+ 2
   runtime TiEmu needs) are in the release zip (`_internal\emulators`), their makers' own builds,
