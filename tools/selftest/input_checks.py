@@ -232,6 +232,10 @@ def capture_checks():
         m = bare_mirror("ti89")
         m.views = [View()]
         f += check(m.capture_scale() == 7, "capture scale: never smaller than the mirror shows it")
+        View.zoom = (9, 2)  # x 4.5 on the 84: 5x
+        m = bare_mirror("ti84")
+        m.views = [View()]
+        f += check(m.capture_scale() == 5, "capture scale: a half-step zoom (x 4.5) rounds up to 5x")
         rec = recorder.Recorder(4, gif_scale=2)
         rec.add(ppm)
         gif = rec._gif(os.path.join(d, "r.gif"), [0.5])

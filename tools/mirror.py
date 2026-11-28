@@ -856,8 +856,8 @@ class Mirror(object):
         the mirror shows it; whole numbers only, so the pixels stay crisp)"""
         scale = CAPTURE_SCALE.get(self.calc.slug, 2)
         for v in self.views:
-            if getattr(v, "big", False) and v.zoom and v.zoom[1] == 1:
-                scale = max(scale, v.zoom[0])
+            if getattr(v, "big", False) and v.zoom:  # (zoom, subsample): x 4.5 is (9, 2)
+                scale = max(scale, -(-v.zoom[0] // max(1, v.zoom[1])))
         return max(1, min(8, scale))
 
     def screenshot(self):

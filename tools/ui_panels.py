@@ -167,7 +167,7 @@ def icon_image(widget, name, colour, bg, scale):
     """The icon in colour on bg as a PhotoImage (no Pillow), or None (see icon_mask)"""
     key = (name, colour, bg, scale)
     img = _icon_images.get(key)
-    if img is not None:
+    if img is not None and img.tk is widget.tk:  # Made in this Tk (a self-test makes several)
         return img
     cover = icon_mask(name, scale)
     if cover is None:
