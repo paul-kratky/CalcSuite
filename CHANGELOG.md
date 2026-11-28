@@ -54,6 +54,8 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   (checked first) and shows the ROMs folder.
 
 ### Fixed
+- **Set the clock on a TI-84 Plus CE in 12-hour mode** puts the right AM/PM: the hour is written with the
+  display on 24-hour (in 12-hour mode the CE took hour 16 as 4 AM), then the 12-hour display comes back.
 
 - **CEmu's own windows popped out** (Variables, Capture, Settings, Console, State) around the
   tab: Qt 6 refuses a saved window geometry whose screen width is over 25 % off the screen's,
