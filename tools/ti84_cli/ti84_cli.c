@@ -1596,8 +1596,24 @@ static int do_setclock(Link *l, const char *arg) {
     static const uint16_t ids[6] = {PID_CLK_YEAR, PID_CLK_MONTH, PID_CLK_DAY, PID_CLK_HOURS,
                                     PID_CLK_MINUTES, PID_CLK_SECONDS};
     const unsigned long long t0 = now_ms();
-    int cur[6], fmt12 = 0;
+    int cur[6], fmt12 = 0, ret = 4;
     if (read_clock_fields(l, cur, &fmt12)) return 4; /* What already matches (the date, mostly) stays */
+    /* A 12-hour display: the hour field then reads and takes 1 to 12 with AM/PM kept apart
+       (bench, OS 5.4.0, 2026-11-28: hour 16 written in 12-hour mode showed 4 AM, where 4 PM
+       was right before). So the display goes to 24-hour for the set, where the hour is
+       0 to 23, and back to 12-hour after it, whatever happens in between. */
+    const int was12 = fmt12 != 0;
+    if (was12) {
+        const unsigned char h24 = 0x81; /* libticalcs: 0x80 = 12-hour, 0x81 = 24-hour */
+        int r = param_set(l, PID_CLK_TIME_FMT, &h24, 1);
+        if (r) return r;
+        sleep_ms(CLK_SETTLE_MS);
+        if (read_clock_fields(l, cur, &fmt12)) {
+            ret = 4;
+            goto restore;
+        }
+        fmt12 = 0; /* Read as 24-hour now */
+    }
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < 6; i++) {
             /* The seconds go one ahead: the clock stands still until the write lands */
@@ -1611,16 +1627,26 @@ static int do_setclock(Link *l, const char *arg) {
                 int ny = i == 0 ? f[0] : cur[0], nm = i == 0 ? cur[1] : f[1];
                 if (ny >= 1997 && nm >= 1 && nm <= 12 && cur[2] > month_days(ny, nm)) {
                     int r = clock_write_field(l, PID_CLK_DAY, 1, 0, fmt12);
-                    if (r) return r;
+                    if (r) {
+                        ret = r;
+                        goto restore;
+                    }
                     cur[2] = 1;
                 }
             }
             int r = clock_write_field(l, ids[i], f[i], i == 5, fmt12);
-            if (r) return r;
+            if (r) {
+                ret = r;
+                goto restore;
+            }
             cur[i] = f[i];
         }
         /* All six read back together: right unless a minute (or hour...) turned over */
-        if (read_clock_fields(l, cur, &fmt12)) return 4;
+        if (read_clock_fields(l, cur, &fmt12)) {
+            ret = 4;
+            goto restore;
+        }
+        if (was12) fmt12 = 0; /* Still on the 24-hour display */
         uint32_t want = target + (uint32_t)((now_ms() - t0) / 1000);
         int wy, wmo, wd, wh, wmi, ws;
         date_from_1997(want, &wy, &wmo, &wd, &wh, &wmi, &ws);
@@ -1633,14 +1659,22 @@ static int do_setclock(Link *l, const char *arg) {
             if (diff >= -2 && diff <= 2) {
                 printf("OK clock set to %04d-%02d-%02d %02d:%02d:%02d (new clock%s, %ld s off)\n",
                        cur[0], cur[1], cur[2], cur[3], cur[4], cur[5],
-                       fmt12 ? ", 12-hour display" : "", diff);
-                return 0;
+                       was12 ? ", 12-hour display kept" : "", diff);
+                ret = 0;
+                goto restore;
             }
         }
     }
     printf("ERR setclock: the calculator's clock didn't take the time (it reads %04d-%02d-%02d "
            "%02d:%02d:%02d)\n", cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]);
-    return 4;
+    ret = 4;
+restore:
+    if (was12) {
+        const unsigned char h12 = 0x80;
+        if (param_set(l, PID_CLK_TIME_FMT, &h12, 1))
+            printf("ERR setclock: the clock is set, but its display stayed 24-hour (MODE > SET CLOCK puts 12-hour back)\n");
+    }
+    return ret;
 }
 
 /* ---- Running a program, and the ROM dumper's own protocol (libticalcs: calc_89t.cc
