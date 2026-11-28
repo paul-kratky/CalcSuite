@@ -93,13 +93,15 @@ panel:
 | | |
 | --- | --- |
 | **Files** | What's on the calculator: download to the PC, upload, show programs as text, delete (Nspire: folders, rename). **Back up...** and **Restore...** ([details](#files-backup-and-restore)). |
+| **Keypad** | The calculator's keys drawn in their layout and colours, with their 2nd / alpha / ◆ labels: click one to press it on the calculator (2nd, alpha, ◆, ctrl, shift stay lit for the next key). Under each key, small: the PC key that does the same. |
 | **Keys** | Which PC key presses which calculator key, for this calculator, and the mouse. The key you just pressed lights up. |
 | **Symbols** | ∫ d/dx √ π θ Σ ∞ ≤ ≥ ≠ → i e ∠ ° ² ⁻¹ and more: click one to type it on the calculator. A symbol the calculator doesn't have is greyed out and says what to use instead. |
 | **Guide** | How to write programs for this calculator (TI-Basic for the 84 and the 89, Python for the Nspire), with a contents list and search. Every example has **Copy** and **Send to calculator**. |
 | **Programs** (Get programs) | Programs and games for this calculator, in sections: Electrical, Mechanical, Chemistry, Physics, Math, Computer engineering, Utilities and Games (unit converters, circuit and beam tools, molar mass and gas laws, a CAS for the 84, control and signals for the 89, formula libraries for the Nspire; Tetris, chess, Minesweeper and more). **Search** filters the list as you type (name, description, section). **Download and send** gets one from ticalc.org or GitHub when you click it and sends it; a banner then says it's sent and how to run it (or what went wrong and what to do), and the list gives it an orange check for the session (also the programs already on the calculator, when their download is cached). TI-84 Plus CE programs marked *needs CE C libraries* need the CE C libraries (LibLoad, GRAPHX...): CalcSuite checks the calculator first and, when one is missing or too old, offers to send the official release (pinned by SHA-256) before the program. The TI-89 Titanium takes files only on its Home screen: CalcSuite takes it there by itself first (or says to open it). The rest open their page. TI's own apps open TI's page (their licence). **Get all...** lists every program (not the games) CalcSuite can send by itself, with sizes, notes and what's on the calculator already, and sends it all or saves it all to the PC. |
 | **Macros** | Record keys on this calculator, save them by name, play them back; "Go to" macros (Y=, WINDOW, TABLE, ...) to pin as buttons under the screen or give Ctrl+1..9 ([details](#keys-and-mouse)). |
 | **Data** | The calculator's lists and matrices in a grid you can edit, copy and paste with Excel, import from or save as CSV, plot, and send back; lists go to the Nspire as a small program. **Copy answer** (also under the screen) puts the last answer on the clipboard with every digit (84: Ans; 89: through a tiny program; not possible on the Nspire). Guide: [docs/DATA_BRIDGE.md](DATA_BRIDGE.md). |
-| **Info** (Calculator info) | Model, OS, free memory, whether TI has a newer OS, the calculator's clock (**Set the clock to the PC's time** on the 84 and 89), **Exit Press-to-Test...**, **Delete all programs...** and **Reset the calculator...** ([details](#files-backup-and-restore)), **Reconnect**, **Make a PC copy...** / **Open my PC copy** (84 and 89), and the connection doctor: whether Windows' driver is right for CalcSuite, with the fix. |
+| **PC copy** | This calculator running on the PC (84 and 89): its latest ROM, **Make a PC copy...**, **Open my PC copy**, **Test in PC copy...** (84), the emulator's version and where it is ([details](#a-pc-copy-of-your-calculator)). |
+| **Info** (Calculator info) | Model, OS, free memory, whether TI has a newer OS, the calculator's clock (**Set the clock to the PC's time** on the 84 and 89), **Exit Press-to-Test...**, **Delete all programs...** and **Reset the calculator...** ([details](#files-backup-and-restore)), **Reconnect**, a pointer to **PC copy**, and the connection doctor: whether Windows' driver is right for CalcSuite, with the fix. |
 
 ![The Symbols panel on the TI-Nspire's tab](img/symbols.png)
 
@@ -108,7 +110,7 @@ panel:
 Everything stays in the folder you unzipped, in `CalcSuite files`: `captures` (screenshots,
 recordings, GIFs), `programs` (what you write, build and send), `backups` (and `backups\roms`
 for the PC copy), `from-calc`, `library` (programs you download) and `cache` (what CalcSuite
-downloads for itself: ffmpeg, the emulators). Move the folder and all of it moves; delete the
+downloads for itself, like ffmpeg, and what the PC copies' emulators save). Move the folder and all of it moves; delete the
 folder and CalcSuite is gone (the USB driver stays with Windows: **Calculator info > Restore TI's
 driver...** gives TI's software its driver back). Run from the source instead
 (`python tools/mirror.py`), CalcSuite uses `Documents\CalcSuite` and `%LOCALAPPDATA%\CalcSuite`.
@@ -337,10 +339,13 @@ Both are in **Calculator info**, and both back up the whole calculator first (in
 
 ## A PC copy of your calculator
 
-Calculator info > **Make a PC copy...** backs the calculator up, copies its ROM to
+**PC copy > Make a PC copy...** backs the calculator up, copies its ROM to
 `CalcSuite files\backups\roms\`, removes what it put on the calculator, and runs the copy in its
 own tab, "TI-84 Plus CE (PC copy)" in CEmu with your programs and variables (OS 5.4 or older),
-or "TI-89 Titanium (PC copy)" in TiEmu (which you install yourself). The Program editor's
+or "TI-89 Titanium (PC copy)" in TiEmu. Both emulators come with CalcSuite (nothing to install).
+The tab shows the calculator's screen big and sharp; its keys are in the side panel's
+**Keypad**. **PC copies**, beside Write a program, opens any saved copy with no calculator
+plugged in, and imports a ROM file you already have. The Program editor's
 **Test in PC copy** runs a TI-84 Plus CE program there first. The ROM is TI's software from your
 own calculator: it stays on your PC and is never uploaded. Guide (keys, sending files,
 screenshots, TiEmu): [docs/EMULATORS.md](EMULATORS.md); the dump: [docs/PC_COPY.md](PC_COPY.md).

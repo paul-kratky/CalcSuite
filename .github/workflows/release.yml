@@ -79,6 +79,12 @@ jobs:
           $got = (Get-FileHash build/libusb_COPYING.txt -Algorithm SHA256).Hash.ToLower()
           if ($got -ne $env:LIBUSB_COPYING_SHA256) { throw "libusb COPYING has SHA-256 $got" }
 
+      # CEmu 2.0, TiEmu 3.03 and the GTK+ 2 runtime TiEmu needs, from their official releases, each
+      # checked against the size and SHA-256 pinned in tools/emulator_files.py (TiEmu's setup.exe is
+      # unpacked with the pinned innoextract, never run); they ship in _internal\emulators
+      - name: Fetch the PC copies' emulators (pinned, SHA-256 checked; tools/emulator_files.py)
+        run: python -I tools/emulator_files.py fetch build/emulators
+
       - name: Build the link tools (and luna.exe, the self-test's reference)
         run: python -I tools/build_tools.py --force --luna
 

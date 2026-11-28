@@ -128,6 +128,12 @@ class FakeWin(object):
         self.closed.append(hwnd)
         return True
 
+    def client_size(self, hwnd):
+        """Without its caption and borders (8 a side, a 31-pixel caption) while it has them"""
+        x, y, w, h = self.wins[hwnd]["rect"]
+        framed = self.wins[hwnd]["style"] & self.eh.WS_CAPTION
+        return (w - 16, h - 39) if framed else (w, h)
+
 
 def host_checks():
     import emu_host as eh
@@ -188,10 +194,18 @@ def session_checks():
     host[0] = (900, 800, 500)
     s.fit()
     f += check(w["rect"] == (0, 0, 800, 500), "session: the frame resized: so is the window")
-    w["rect"] = (40, 40, 300, 300)  # Qt moved itself
+    w["rect"] = (40, 40, 300, 300)  # It moved and sized itself
     clock[0] = 2
     s.poll()
-    f += check(w["rect"] == (0, 0, 800, 500), "session: a window that moves itself is put back")
+    f += check(w["rect"] == (250, 100, 300, 300),
+               "session: a window that moves itself is put back in the middle, at the size it chose (no fight)")
+    moves = s.moves
+    for k in range(5):
+        clock[0] = 3 + k
+        s.poll()
+    f += check(s.moves == moves, "session: once in the middle it isn't moved again")
+    s.fit()
+    f += check(w["rect"] == (0, 0, 800, 500), "session: a real resize of the tab sizes it again")
     s.focus()
     f += check(win.focused == 77, "session: the keyboard to it")
     s.pop_out((10, 20, 800, 500))
@@ -310,9 +324,12 @@ def settings_checks():
         f += check(et.start_fresh({}, rom, False) and et.start_fresh({"rom": "x"}, rom, True) and
                    not et.start_fresh({"rom": os.path.normcase(os.path.abspath(rom))}, rom, True),
                    "fresh the first time and after a new ROM, else CEmu carries on")
-        f += check(et.cemu_scale_for(1014, 774) == 100 and et.cemu_scale_for(694, 634) == 75 and
-                   et.cemu_scale_for(2000, 1400) == 125 and et.cemu_scale_for(100, 100) == 50,
-                   "CEmu's screen scale: the biggest calculator that fits the tab")
+        import keypad_draw as kd
+        f += check(kd.screen_fit("ti84", 1000, 800) == (300, (20, 40, 960, 720)) and
+                   kd.screen_fit("ti84", 700, 560)[0] == 200 and kd.screen_fit("ti84", 300, 200)[0] == 100 and
+                   kd.screen_fit("ti89", 952, 812) == (5, (76, 156, 800, 500)) and
+                   kd.screen_fit("ti84", 1000, 800, zoom=200) == (200, (180, 160, 640, 480)),
+                   "the emulator's screen: the biggest whole zoom that fits, centred (or the one it runs at)")
         et.prepare_cemu_settings(rom, tmp, scale=75)
         f += check(et.ini_get(open(ini, encoding="utf-8").read(), "Screen/scale") == "75",
                    "CEmu's screen scale goes into its settings")

@@ -5,19 +5,31 @@ ROM, with your programs and variables, in an emulator inside CalcSuite's window.
 there before you send them to the real calculator, test a program, take screenshots, or just
 use it when the calculator is in your bag.
 
-- **TI-84 Plus CE** (OS 5.4 or older): the copy runs in **CEmu**, which CalcSuite downloads for
-  you.
-- **TI-89 Titanium**: the copy runs in **TiEmu**, which you install yourself (see
-  [TiEmu](#tiemu)).
+- **TI-84 Plus CE** (OS 5.4 or older): the copy runs in **CEmu**.
+- **TI-89 Titanium**: the copy runs in **TiEmu**.
 
-CEmu and TiEmu are separate programs by other people, free software under the GPL; CalcSuite
-starts them and shows their window in its tab, nothing more (see
-[Credits and licences](#credits-and-licences)).
+Both come with CalcSuite: nothing to download or install. CEmu and TiEmu are separate programs
+by other people, free software under the GPL; CalcSuite starts them and shows their screen in its
+tab, nothing more (see [Credits and licences](#credits-and-licences)). Run from the source tree,
+CalcSuite downloads them into its folder the first time, when you press **Download** (it says
+what, from where and how big first).
+
+## Opening a PC copy (no calculator needed)
+
+**PC copies**, in the tab strip beside **Write a program** (and on All screens when nothing is
+plugged in), lists every ROM you have: **Open** starts that PC copy in its tab; the calculator
+doesn't need to be there. It also has **Make a PC copy** for a calculator that's plugged in,
+**Import a ROM file...** (a ROM you dumped another way: CalcSuite checks it's a TI-84 Plus CE or
+TI-89 Titanium ROM and copies it into `CalcSuite files\backups\roms`) and **Show ROMs folder**.
+
+Each calculator's tab has a **PC copy** section on its side strip: your latest ROM (date, OS,
+size, its check), **Make a PC copy...**, **Open my PC copy**, **Test in PC copy...** (TI-84 Plus
+CE), the emulator's version and where it is, and this guide. The Nspire's says why there's none.
 
 ## Making a PC copy
 
 Plug the calculator in, switch it on and wait until its tab shows the screen. Then, in its side
-panel: **Calculator info > PC copy > Make a PC copy...**. The calculator's **(PC copy)** tab
+panel: **PC copy > Make a PC copy...**. The calculator's **(PC copy)** tab
 opens ("TI-84 Plus CE (PC copy)" or "TI-89 Titanium (PC copy)") and explains what will happen;
 **Start the PC copy** begins.
 
@@ -47,8 +59,11 @@ The ROM is saved as `CalcSuite files\backups\roms\ti84ce-<date>.rom` (or `ti89t-
 
 ## The PC copy's tab
 
-**Open my PC copy** (Calculator info) opens the newest copy in its tab; **Make a PC copy...**
-makes a new one there. The tab has, along the top:
+**Open my PC copy** (the PC copy section, or **PC copies**) opens the newest copy in its tab;
+**Make a PC copy...** makes a new one there. The tab shows the calculator's **screen alone**,
+big and sharp: the biggest whole zoom of its LCD that fits (CEmu 100, 200 or 300 %; TiEmu 2x to
+8x), in the middle of the tab. Its keys are in the side panel's **Keypad** (below). The tab has,
+along the top:
 
 | Button | What it does |
 | --- | --- |
@@ -58,14 +73,28 @@ makes a new one there. The tab has, along the top:
 | **Open in its own window** | Gives CEmu (or TiEmu) its own normal window again; **Back into the tab** puts it back. The tab strip's **Open in its own window** does the same. |
 | **Show the ROM** | Shows the ROM file in Explorer. |
 | **Close CEmu** | Closes the emulator (CEmu saves where it was first). **Open again** carries on from there. |
-| **CEmu's panels** | Off (the default): just the calculator, its screen above its keypad. On: CEmu's own docks too (Variables, Capture, Settings, State, the debugger) and its menu bar. CEmu restarts to change it and carries on where it was. |
+| **CEmu's panels** | Off (the default): CEmu's screen alone. On: CEmu's whole window, its own skin and docks (Variables, Capture, Settings, State, the debugger) and its menu bar. CEmu restarts to change it and carries on where it was. |
+| **Show the calculator skin** (TI-89) | Off (the default): TiEmu's screen alone. On: TiEmu's own picture of the calculator around it (a photo from 2007, scaled to fit). TiEmu restarts to change it. |
 
-The side panel has **Keys** (the emulator's PC keys, the same tables as below) and **Guide**
-(this guide).
+The side panel has **Keypad**, **Keys** (the emulator's PC keys, the same tables as below) and
+**Guide** (this guide).
 
-- **Typing:** click into the calculator, then type: the keys go to the emulator, and
-  CalcSuite's own key shortcuts don't take them. Switching to another tab hands the keyboard
-  back to CalcSuite.
+### The Keypad
+
+CalcSuite's own drawing of the calculator's keys, in its layout and colours, with the 2nd, alpha
+(and the 89's ◆) labels above them. Click a key and the emulator presses it; 2nd, alpha (◆,
+⇧) stay lit until the next key, as on the calculator. Under each key, small, is the PC key that
+does the same once you've clicked into the emulator (from the tables below), so the keypad
+teaches the keyboard as you go. The real calculators' tabs have the same **Keypad** (the
+TI-Nspire CX II's too): a click presses the key on the calculator, and the small text is
+CalcSuite's own PC key for it.
+
+- **Typing:** click into the calculator's screen, then type: the keys go to the emulator, and
+  CalcSuite's own key shortcuts don't take them. A click on the Keypad gives the emulator the
+  keyboard too. Switching to another tab hands the keyboard back to CalcSuite; coming back to
+  CalcSuite (Alt+Tab) gives it back to the emulator if it had it.
+- **Resizing:** TiEmu's screen follows the tab at once. CEmu's keeps the zoom it started with:
+  the status line says when another one would fit; Close CEmu, then Open again.
 - **The ✕ on the tab** closes the emulator and the tab. Closing CalcSuite closes the emulators
   it started (CEmu saves its state); emulators you started yourself are never touched.
 - **CEmu's menus:** right-click the calculator's screen (File, Calculator, Capture, Docks,
@@ -74,8 +103,8 @@ The side panel has **Keys** (the emulator's PC keys, the same tables as below) a
 ## CEmu
 
 CEmu is the TI-84 Plus CE emulator by the CE-Programming team: <https://github.com/CE-Programming/CEmu>,
-its guide: <https://github.com/CE-Programming/CEmu/wiki>. CalcSuite downloads version 2.0 from
-CEmu's GitHub release the first time and checks it against a SHA-256.
+its guide: <https://github.com/CE-Programming/CEmu/wiki>. CalcSuite comes with version 2.0, CEmu's
+own Windows build from its GitHub release, checked against a SHA-256 when the release is made.
 
 ### CEmu's keys
 
@@ -254,34 +283,38 @@ TiEmu is the TI-89 / TI-92 / Voyage 200 emulator by the TiLP team (GPL-2.0), las
 2010 (3.03): <https://sourceforge.net/projects/gtktiemu/>. Its Windows release is an installer
 only.
 
-### Installing it
+### What comes with CalcSuite
 
-The PC copy's tab says what to do: **Download TiEmu's installer** (3 MB from SourceForge,
-checked against its MD5 and SHA-256), which leaves `setup.exe` in CalcSuite's emulators folder
-and shows it. Run it yourself (it's TiEmu's own installer from 2010, unsigned; CalcSuite never
-runs it) and keep the folder it suggests. Then **Check again** in the tab.
+TiEmu's last Windows release (3.03, `tiemu-3.03-win32-nogdb.zip` from SourceForge) is only an
+installer, and it wants a GTK+ 2 runtime installed for all programs (without one TiEmu doesn't
+start: Windows' error 0xC0000135, "a DLL was not found"). CalcSuite ships what TiEmu needs as files
+instead, used by TiEmu's process only, nothing installed:
 
-The installer writes to Program Files and the registry, so TiEmu can't live inside CalcSuite's
-folder like CEmu does; the download (`tiemu-3.03-win32-nogdb.zip`) holds only that installer.
-CalcSuite finds the installed TiEmu through the registry (its App Paths entry or its uninstall
-entry) or in Program Files.
+- TiEmu's own files, taken out of that installer when the release is made (with innoextract;
+  the installer is never run): `tiemu.exe`, its skins, key maps and glade files, TiLP's
+  libraries (libticables2, libticalcs2, libtifiles2, libticonv), SDL and libusb0.
+- GNOME's GTK+ 2.16 runtime for Windows, with GNOME's libglade 2.6.4 and libxml2 2.7.7 (TiLP's
+  older libxml2 crashed inside libglade with it).
+
+Each download is pinned (its exact URL, size and SHA-256 in `tools/emulator_files.py`). TiEmu
+keeps its settings and ROM images beside its own exe, so CalcSuite runs it from a copy in
+`CalcSuite files\cache\emulators\TiEmu-run\program`, with HOME pointing into the cache for TiEmu
+only. A TiEmu installed on the PC isn't used.
 
 ### Opening the ROM
 
-CalcSuite starts it as `tiemu.exe -rom=<your ROM>` (TiEmu's manual page: "Convert and use the
-specified dump as image"). The first time, TiEmu turns the ROM into its own image, which takes a
-moment. Your programs aren't sent for you: TiEmu takes one file at a time (right-click its
-window, **Send file to TiEmu...**); the backup is in `CalcSuite files\backups`.
-
-Not tried on a PC with TiEmu installed yet: if its window doesn't go into the tab, the tab says
-so and TiEmu stays in its own window beside CalcSuite.
+The first time, CalcSuite has TiEmu turn the ROM into its own image (`tiemu --import
+-rom=<your ROM>`, a second), then writes TiEmu's `tiemu.ini` with that image, the view (screen
+alone or skin) and the zoom, and starts it. Your programs aren't sent for you: TiEmu takes one
+file at a time (right-click its screen, **Send file to TiEmu...**); the backup is in `CalcSuite
+files\backups`. TiEmu's own **Save state** (right-click) keeps where you were.
 
 ### TiEmu's keys
 
-From TiEmu's key map file `skins\ti89.map` (unchanged since 2007, so the one 3.03 installs:
+From TiEmu's key map file `skins\ti89.map` (unchanged since 2007, the one 3.03 has:
 <https://github.com/debrouxl/tiemu/blob/master/tiemu/trunk/skins/ti89.map>). The file names
-Windows keys (`PCKEY_OEM_3`, ...); here they are the keys of a US keyboard. Not checked on an
-installed TiEmu yet.
+Windows keys (`PCKEY_OEM_3`, ...); here they are the keys of a US keyboard. Tried in CalcSuite's
+TiEmu (2026-11-28): the digits, + × ENTER and HOME.
 
 | PC key | TI-89 key |
 | --- | --- |
@@ -338,23 +371,27 @@ the source: `Documents\CalcSuite` and `%LOCALAPPDATA%\CalcSuite`):
 | --- | --- |
 | Your ROMs | `CalcSuite files\backups\roms\` |
 | The backups sent into the copy | `CalcSuite files\backups\` |
-| CEmu itself | `CalcSuite files\cache\emulators\CEmu\CEmu.exe` |
+| CEmu, TiEmu and TiEmu's GTK runtime (as they come) | `_internal\emulators\` beside CalcSuite.exe (from the source: `%LOCALAPPDATA%\CalcSuite\emulators\` once downloaded) |
 | The tab's CEmu settings and saved state | `CalcSuite files\cache\emulators\CEmu\calcsuite\` |
 | Test in PC copy's files (the last run) | `CalcSuite files\cache\emulators\CEmu\calcsuite-test\run\` |
-| TiEmu's installer | `CalcSuite files\cache\emulators\TiEmu\` |
+| TiEmu's copy it runs from, its settings, ROM images and states | `CalcSuite files\cache\emulators\TiEmu-run\` |
 | Screenshots | `CalcSuite files\captures\` |
 
 Two things outside it, by the emulators themselves: CEmu keeps a tiny id file per running copy
 in `%LOCALAPPDATA%\cemu-dev\CEmu\id\` (how `--id` commands find it; Qt picks that folder and
-CEmu 2.0 has no option to move it), and an installed TiEmu lives where its installer put it.
+CEmu 2.0 has no option to move it).
 
 ## Common problems
 
 - **The tab says CEmu didn't start, or stays on "starting":** see
   `CalcSuite files\logs\errors.log`; **Try again**. A CEmu you started yourself doesn't get in
   the way (it has another id).
-- **Keys do nothing:** click into the calculator first (the keyboard goes to whatever you
-  clicked last). CEmu's keys are the table above, not CalcSuite's keys for the real calculator.
+- **Keys do nothing:** click into the calculator's screen first (the keyboard goes to whatever
+  you clicked last), or use the Keypad. CEmu's keys are the table above, not CalcSuite's keys for
+  the real calculator.
+- **CEmu's own windows (Variables, Settings, ...) on the desktop:** CalcSuite hides them (they
+  came back when Qt refused CEmu's saved window geometry on a screen of another width: fixed).
+  With **CEmu's panels** on they're CEmu's own docks again.
 - **The copy says "RAM Cleared" and has no programs:** that's a fresh boot without a backup's
   files; **Start again from the backup** sends them.
 - **Make a PC copy stops with "OS 5.5":** the TI-84 Plus CE's OS 5.5 and newer don't run the
@@ -367,11 +404,16 @@ CEmu 2.0 has no option to move it), and an installed TiEmu lives where its insta
 ## Credits and licences
 
 - **CEmu** (GPL-3.0, CE-Programming): <https://github.com/CE-Programming/CEmu>. A separate
-  program: CalcSuite downloads its release, starts it with its command line and shows its
+  program: CalcSuite ships its official release, starts it with its command line and shows its
   window; none of its code is in CalcSuite. CalcSuite also sends CEmu's ROM dumper to your
   calculator (`tools/rom_dumpers/`, with its licence and source).
-- **TiEmu** (GPL-2.0, the TiLP project): <https://sourceforge.net/projects/gtktiemu/>. You
-  install it; CalcSuite starts it. The TI-89 ROM dumper is TiLP's (`tools/rom_dumpers/`).
+- **TiEmu** (GPL-2.0-or-later, the TiLP project): <https://sourceforge.net/projects/gtktiemu/>,
+  with TiLP's libraries (GPL-2.0-or-later), SDL 1.2 and libusb-win32 (LGPL), from TiEmu's own
+  Windows release, and GNOME's GTK+ 2.16 runtime (LGPL and others) that it uses. Separate
+  programs and DLLs CalcSuite starts; their licences are in the release's `Licences` folder and
+  `_internal\emulators`, and where their source is in [LICENSING.md](../LICENSING.md). The TI-89
+  ROM dumper is TiLP's (`tools/rom_dumpers/`).
+- **The Keypad** is CalcSuite's own drawing (MIT): no logo, wordmark or artwork of TI's.
 - The key tables quote CEmu's wiki and TiEmu's key map file; the links are with them.
 - The ROM is Texas Instruments' software from your own calculator: it stays on your PC and is
   never uploaded or shared by CalcSuite.

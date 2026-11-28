@@ -15,7 +15,9 @@ Only the latest release is supported.
 - **No telemetry.** CalcSuite sends nothing about you or your calculators anywhere.
 - **It goes online only when you ask:** TI's website (to see whether a newer calculator OS
   exists), ticalc.org and GitHub (programs you choose under Get programs), PyPI (ffmpeg, when
-  you first record a video), and the emulators' own download pages (Make a PC copy).
+  you first record a video). The PC copies' emulators (CEmu, TiEmu) come with the release; only
+  run from the source tree does CalcSuite download them, from their makers' release pages,
+  when you press Download.
 - **Admin rights only for the USB driver**, once per calculator: CalcSuite shows exactly what
   will change first, and Windows asks.
 - **Nothing is installed.** It runs from the folder you unzipped; everything it saves stays in
