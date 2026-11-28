@@ -243,6 +243,7 @@ class Mirror(object):
         self.present = True     # On USB now (the App's scan says)
         self.want_reconnect = False
         self.released = False   # Let go of the calculator for another program (until Reconnect)
+        self.closed = False     # Its tab was closed (✕): let go of, nothing asked of it (App.close_calc_tab)
         self.let_go = threading.Event()  # Set by the link thread once it has let go (released, no session)
         self.keys_on = tk.BooleanVar(master=app.root, value=True)
         self.status = tk.StringVar(master=app.root, value="Connecting...")
@@ -284,6 +285,8 @@ class Mirror(object):
                     self.session.close()
                     self.session = None
                 self.let_go.set()  # The PC copy waits for this before it opens its own link
+                if self.closed:
+                    self.fail_jobs("ERR its tab is closed")
                 time.sleep(0.2)
                 continue
             if self.session is None:
@@ -559,6 +562,31 @@ class Mirror(object):
         self.released = True
         self.set_status("CalcSuite has let go of the %s so TI's software can use it. Close that, "
                         "then press Reconnect (Calculator info)." % self.calc.title)
+
+    def close_link(self):
+        """Its tab was closed (App.close_calc_tab): lets go of the calculator as release() does
+        (no pictures, no keep-alive keys; free for other software), and anything still queued
+        or asked for while closed is answered with an error at once (nobody waits)"""
+        self.closed = True
+        self.let_go.clear()
+        self.released = True
+        self.fail_jobs("ERR its tab is closed")
+        self.set_status("Its tab is closed: CalcSuite has let go of the %s" % self.calc.title)
+
+    def reopen(self):
+        """Its tab opened again: connects again (as Reconnect)"""
+        self.closed = False
+        self.reconnect()
+
+    def fail_jobs(self, why):
+        with self.jobs_lock:
+            jobs, self.jobs = self.jobs, []
+        for _, _, done, _ in jobs:
+            if done is not None:
+                try:
+                    done(4, [why])
+                except Exception:
+                    log_error("answering a command for a closed tab")
 
     def queue(self, line, note=None, done=None, progress=None):
         """A command for the link thread. done(code, lines) is called on the link thread when it
@@ -1585,7 +1613,14 @@ class AllScreens(object):
         kb = tk.Label(head, text="KEYBOARD", bg=th.ACCENT, fg="#000000", font=(th.FONT, 9, "bold"), padx=5)
         fps = tk.Label(head, text="", bg=th.PANEL, fg=th.DIM)
         fps.pack(side="left")
-        th.button(head, "Record", mirror.toggle_record, pady=2).pack(side="right", padx=(4, 6), pady=3)
+        # Its ✕: closes the calculator's tab (and this tile), as the ✕ on its tab does
+        shut = tk.Label(head, text="✕", bg=th.PANEL, fg=th.DIM, font=(th.FONT, 9), cursor="hand2")
+        shut.pack(side="right", padx=(4, 8))
+        shut.bind("<ButtonPress-1>", lambda e: "break")
+        shut.bind("<ButtonRelease-1>", lambda e: self.app.calc_shut_release(pid, shut, e))
+        shut.bind("<Enter>", lambda e: shut.configure(fg=th.ACCENT))
+        shut.bind("<Leave>", lambda e: shut.configure(fg=th.DIM))
+        th.button(head, "Record", mirror.toggle_record, pady=2).pack(side="right", padx=(4, 0), pady=3)
         th.button(head, "Screenshot", mirror.screenshot, pady=2).pack(side="right", pady=3)
         box = tk.Frame(outer, bg=th.PANEL, width=330, height=250)
         box.pack(fill="both", expand=True)
@@ -1596,7 +1631,7 @@ class AllScreens(object):
         view.label.bind("<Button-1>", lambda e: self.app.set_target(pid))
         view.label.bind("<Double-Button-1>", lambda e: self.app.show_tab(pid))
         box.bind("<Configure>", lambda e: view.refit())
-        self.tiles[pid] = dict(frame=outer, view=view, name=name, fps=fps, kb=kb)
+        self.tiles[pid] = dict(frame=outer, view=view, name=name, fps=fps, kb=kb, shut=shut)
         self.layout()
 
     def remove(self, pid):
@@ -1606,8 +1641,9 @@ class AllScreens(object):
             self.layout()
 
     def layout(self):
-        tiles = [self.tiles[p] for p in sorted(self.tiles, key=self.app.order)]
-        for t in tiles:
+        # A calculator whose tab was closed has no tile either (it's kept, for when it's opened again)
+        tiles = [self.tiles[p] for p in sorted(self.tiles, key=self.app.order) if p not in self.app.closed]
+        for t in self.tiles.values():
             t["frame"].grid_forget()
         if not tiles:
             self.empty.place(relx=0.5, rely=0.45, anchor="center")
@@ -1666,6 +1702,10 @@ class App(object):
         self.previous = "all"  # The tab shown before the current one (a closed tool goes back to it)
         self.target = None    # The keyboard target on All screens (a pid)
         self.tools = {}       # "tool:..." -> tool_tabs.ToolFrame (Solver builder, Make a picture, ...)
+        # Calculators whose tab the user closed (✕): pid -> True when it was plugged in then (it
+        # stays closed until opened again from +), False when it wasn't (it comes back by itself
+        # when it's plugged in). This session only: on a restart every calculator found has its tab.
+        self.closed = {}
         global APP
         APP = self            # tool_tabs.app(): tools open as tabs of this window
         th.set_fonts(self.root)
@@ -1692,6 +1732,13 @@ class App(object):
         for w in (self.strip, self.tab_left, self.tab_right):
             w.bind("<MouseWheel>", self.tab_wheel)
         self.drop_mark = tk.Frame(self.strip, bg=th.ACCENT, width=3)
+        # + after the tabs, only while a calculator's tab is closed: a menu to open it again
+        self.reopen_btn = tk.Label(strip, text="+", bg=th.PANEL, fg=th.FG, font=(th.FONT, 13),
+                                   padx=9, cursor="hand2")
+        self.reopen_btn.bind("<ButtonRelease-1>", lambda e: self.open_closed_menu())
+        self.reopen_btn.bind("<Enter>", lambda e: self.reopen_btn.configure(fg=th.ACCENT))
+        self.reopen_btn.bind("<Leave>", lambda e: self.reopen_btn.configure(fg=th.FG))
+        self.reopen_tip = th.Tooltip(self.reopen_btn, "", below=True)
         self.tab_order = []   # The tabs' keys in the strip's order (drag a tab to move it)
         self.tab_window = (0, 0)
         self.saved_order = wc.load_order()  # Their names in the order the user dragged them to
@@ -1773,9 +1820,11 @@ class App(object):
         name = tk.Label(inner, text=text, bg=th.PANEL, fg=th.FG, font=(th.FONT, 10, "bold"))
         name.pack(side="left")
         shut = None
-        if key == "editor" or is_emu_key(key) or tool:
+        calc = any(c.pid == key for c in CALCS)
+        if key == "editor" or is_emu_key(key) or tool or calc:
             # The editor's tab closes (asking about unsaved changes first); an emulator's tab
-            # closes the emulator (CEmu saves its state); a tool's tab closes the tool
+            # closes the emulator (CEmu saves its state); a tool's tab closes the tool; a
+            # calculator's tab closes and CalcSuite lets go of it (close_calc_tab)
             shut = tk.Label(inner, text="✕", bg=th.PANEL, fg=th.DIM, font=(th.FONT, 9), cursor="hand2")
             shut.pack(side="right", padx=(10, 0))
             # Closes on the release over the ✕ (pressed, then slid off it: nothing happens)
@@ -1981,6 +2030,8 @@ class App(object):
         try:
             avail = (self.root.winfo_width() - self.pop_btn.winfo_reqwidth() -
                      self.write_btn.winfo_reqwidth() - self.pccopies_btn.winfo_reqwidth() - 46)
+            if self.reopen_btn.winfo_manager():
+                avail -= self.reopen_btn.winfo_reqwidth()
             keys = self.tab_keys()
             if avail <= 100:  # Not laid out yet: all of them, fitted once it is
                 self.pack_tabs()
@@ -2048,9 +2099,134 @@ class App(object):
                 self.editor.close()
         elif tool_tabs.is_tool_key(key):
             self.close_tool_tab(key)
+        elif key in self.mirrors:
+            self.close_calc_tab(key)
         else:
             self.close_emulator_tab(key)
         return "break"
+
+    def calc_shut_release(self, pid, shut, ev):
+        """The ✕ on a calculator's tile in All screens let go of: closes its tab when the mouse
+        is still over it"""
+        try:
+            if not (0 <= ev.x < shut.winfo_width() and 0 <= ev.y < shut.winfo_height()):
+                shut.configure(fg=th.DIM)
+                return "break"
+        except tk.TclError:
+            return "break"
+        self.close_calc_tab(pid)
+        return "break"
+
+    # ---- Closing a calculator's tab, and opening it again ----
+    def close_calc_tab(self, pid):
+        """A calculator's ✕ (its tab, or its tile in All screens): its tab and tile go and
+        CalcSuite lets go of it (no pictures, no keep-alive keys: free for other software).
+        Plugged in then: closed until it's opened again from + (replugging it doesn't reopen
+        it). Not plugged in: back by itself when it's plugged in again. Its Tab (side panel,
+        history) and macros are kept; its place in the tab order too."""
+        m, tab = self.mirrors.get(pid), self.tabs.get(pid)
+        if m is None or tab is None or pid in self.closed:
+            return
+        if tab.popped:  # Its own window back into the main one first (then hidden)
+            try:
+                self.root.tk.call("wm", "forget", tab.frame._w)
+            except tk.TclError:
+                pass
+            tab.popped = False
+        if m.rec_seconds() is not None:  # A recording is saved, as Stop does
+            try:
+                m.toggle_record()
+            except Exception:
+                log_error("saving the recording of a closed tab")
+        keys = self.tab_keys()
+        # Its place kept (this session) for when it's opened again
+        self.saved_order = wc.merge_saved(self.saved_order, [self.tab_name(k) for k in keys])
+        i = keys.index(pid) if pid in keys else 0
+        rest = [k for k in keys if k != pid]
+        nearest = rest[min(i, len(rest) - 1)] if rest else "all"  # The one right of it, else left
+        self.closed[pid] = bool(m.present)
+        w = self.tab_widgets.pop(pid, None)
+        if w:
+            w["tip"].leave()
+            try:
+                w["frame"].destroy()
+            except tk.TclError:
+                pass
+        tab.frame.pack_forget()
+        if m.fast_state in ("on", "starting") and m.connected():
+            # Fast mode off first (the calculator as it was), then let go
+            m.closed = True
+            m.set_fast(False, done=lambda ok, note: m.closed and m.close_link())
+        else:
+            m.close_link()
+        if self.target == pid:
+            left = [p for p in sorted(self.mirrors, key=self.order) if p not in self.closed]
+            self.target = next((p for p in left if self.mirrors[p].present), left[0] if left else None)
+        if self.previous == pid:
+            self.previous = "all"
+        if self.current == pid:
+            self.current = "all"  # (so show_tab doesn't keep the closed one as "previous")
+            self.show_tab(nearest)
+        self.all.layout()
+        self.closed_changed()
+
+    def reopen_calc_tab(self, pid, select=True):
+        """A closed calculator's tab back in its place; CalcSuite connects to it again"""
+        if pid not in self.closed or pid not in self.mirrors:
+            return
+        del self.closed[pid]
+        m = self.mirrors[pid]
+        self.make_tab_button(pid, m.calc.title)
+        m.reopen()
+        if self.target is None:
+            self.target = pid
+        self.all.layout()
+        self.closed_changed()
+        if select:
+            self.show_tab(pid)
+        else:  # Its button in the strip's colours
+            self.show_tab(self.current)
+        self.tick_tab(pid)
+
+    def closed_entries(self):
+        """The + menu: [(pid, label)] of the closed calculators"""
+        out = []
+        for pid in sorted(self.closed, key=self.order):
+            m = self.mirrors[pid]
+            out.append((pid, "%s  (%s)" % (m.calc.title, "plugged in" if m.present else "not plugged in")))
+        return out
+
+    def closed_menu(self):
+        """The + menu itself (made each time it opens: who's plugged in changes)"""
+        menu = th.menu(self.root)
+        menu.add_command(label="Open a closed tab again:", state="disabled")
+        for pid, label in self.closed_entries():
+            menu.add_command(label=label, command=lambda p=pid: self.reopen_calc_tab(p))
+        return menu
+
+    def open_closed_menu(self):
+        if not self.closed:
+            return
+        menu = self.closed_menu()
+        b = self.reopen_btn
+        try:
+            menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def closed_changed(self):
+        """+ shown only while a calculator's tab is closed; the tabs fitted again"""
+        want = bool(self.closed)
+        try:
+            if want and not self.reopen_btn.winfo_manager():
+                self.reopen_btn.pack(side="left", after=self.strip, fill="y")
+            elif not want and self.reopen_btn.winfo_manager():
+                self.reopen_btn.pack_forget()
+        except tk.TclError:
+            pass
+        n = len(self.closed)
+        self.reopen_tip.text = "%d closed calculator tab%s: open one again" % (n, "" if n == 1 else "s")
+        self.fit_tabs()
 
     def tab_motion(self, key, ev):
         d = getattr(self, "drag", None)
@@ -2099,6 +2275,8 @@ class App(object):
         self.fit_tabs()
 
     def show_tab(self, key):
+        if key in self.closed:  # Closed (✕): opened again only from + (or by replugging it)
+            return
         if key != "all" and key in self.tabs and self.tabs[key].popped:
             top = self.tabs[key].frame
             try:
@@ -2518,7 +2696,15 @@ class App(object):
                     m.present = present
                     if present:
                         m.want_reconnect = True
+                if m is not None and present:
+                    self.replugged(m)
         self.root.after(1000, self.sync)
+
+    def replugged(self, m):
+        """A calculator is plugged in: if its tab was closed while it was unplugged, the tab comes
+        back by itself (one closed while plugged in stays closed: + opens it)"""
+        if self.closed.get(m.calc.pid) is False:
+            self.reopen_calc_tab(m.calc.pid, select=False)
 
     def add(self, calc):
         m = Mirror(self, calc)
@@ -2537,7 +2723,7 @@ class App(object):
         on Calculator info, and the same check-then-install that panel's button runs starts (it shows
         what will change; Windows asks for admin rights). Once per calculator per session."""
         tab = self.tabs.get(m.calc.pid)
-        if tab is None or self.offered_driver.get(m.calc.pid):
+        if tab is None or self.offered_driver.get(m.calc.pid) or m.calc.pid in self.closed:
             return
         self.offered_driver[m.calc.pid] = True
         self.show_tab(m.calc.pid)
@@ -2562,36 +2748,45 @@ class App(object):
                     self.editor.calculators_changed(self.mirrors.values())
                 except Exception:
                     log_error("updating the editor's calculators")
-        for pid, m in self.mirrors.items():
+        for pid, m in list(self.mirrors.items()):
             m.tick()
-            w = self.tab_widgets[pid]
-            here = m.present and m.session is not None
-            set_dot(w["dot"], "connected" if here else "connecting" if m.present else "absent")
-            self.tabs[pid].link_state(here)
-            w["name"].configure(fg=th.FG if m.present else th.GREY)
-            sec = m.rec_seconds()
-            if self.tabs[pid].popped:
-                text = "own window"
-            elif not m.present:
-                text = "not plugged in"
-            elif here:
-                # Padded with figure spaces: 9.8 and 12.3 fps take the same width (the tabs
-                # beside it don't shift every second)
-                text = ("%4.1f" % m.fps).replace(" ", "\u2007") + " fps" if m.fps else ""
-            else:
-                text = "connecting"
-            if sec is not None:
-                text = "REC %d:%02d" % (sec // 60, sec % 60)
-            w["fps"].configure(text=text, fg=th.RED if sec is not None else th.DIM)
-            if self.tabs[pid].popped:
-                fps = " - %.1f frames/s" % m.fps if m.fps else ""
-                try:
-                    self.root.tk.call("wm", "title", self.tabs[pid].frame._w,
-                                      "%s%s - %s" % (m.calc.title, fps, APP_NAME))
-                except tk.TclError:
-                    pass
+            if m.present:
+                self.replugged(m)  # (the self-test sets present itself)
+            self.tick_tab(pid)
         self.all.update()
         self.root.after(1000, self.tick)
+
+    def tick_tab(self, pid):
+        """A calculator's tab button: its dot, status, the frame rate"""
+        m = self.mirrors[pid]
+        w = self.tab_widgets.get(pid)
+        if w is None or pid in self.closed:
+            return
+        here = m.present and m.session is not None
+        set_dot(w["dot"], "connected" if here else "connecting" if m.present else "absent")
+        self.tabs[pid].link_state(here)
+        w["name"].configure(fg=th.FG if m.present else th.GREY)
+        sec = m.rec_seconds()
+        if self.tabs[pid].popped:
+            text = "own window"
+        elif not m.present:
+            text = "not plugged in"
+        elif here:
+            # Padded with figure spaces: 9.8 and 12.3 fps take the same width (the tabs
+            # beside it don't shift every second)
+            text = ("%4.1f" % m.fps).replace(" ", "\u2007") + " fps" if m.fps else ""
+        else:
+            text = "connecting"
+        if sec is not None:
+            text = "REC %d:%02d" % (sec // 60, sec % 60)
+        w["fps"].configure(text=text, fg=th.RED if sec is not None else th.DIM)
+        if self.tabs[pid].popped:
+            fps = " - %.1f frames/s" % m.fps if m.fps else ""
+            try:
+                self.root.tk.call("wm", "title", self.tabs[pid].frame._w,
+                                  "%s%s - %s" % (m.calc.title, fps, APP_NAME))
+            except tk.TclError:
+                pass
 
     def quit(self):
         """Closes at once: the window goes away first, then every calculator's link stops at the

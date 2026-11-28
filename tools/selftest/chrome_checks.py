@@ -398,9 +398,193 @@ def app_checks():
     return f
 
 
+class FakeSession(object):
+    """nspire_link.Session for calc_tab_checks: no USB, no helper; every command is logged
+    (a picture never comes: `shot` fails, so the link thread asks again every 0.5 s)"""
+    log = []      # (cli, line) of every command, all sessions
+    opened = []   # Every session made
+
+    def __init__(self, cli=None, **kw):
+        self.cli, self.closed, self.dead = cli, False, None
+        FakeSession.opened.append(self)
+
+    def cmd(self, line, on_progress=None):
+        FakeSession.log.append((self.cli, line))
+        if line.startswith(("shot ", "snap ")):
+            return 1, ["ERR no picture (fake)"]
+        return 0, ["OK"]
+
+    def alive(self):
+        return not self.closed
+
+    def close(self, timeout=5):
+        self.closed = True
+
+
+def calc_tab_checks():
+    """A calculator's ✕ (connected or not, on its tab or its tile in All screens), the + menu,
+    replugging: the real window, the USB scan and the link faked (FakeSession), real events"""
+    try:
+        import mirror
+        import nspire_link
+        import paths
+    except Exception as e:
+        print("SKIP the calculator tabs (%s)" % e)
+        return 0
+    f = 0
+    tmp = tempfile.mkdtemp(prefix="calcsuite_selftest_")
+    old_store, wc.STORE = wc.STORE, os.path.join(tmp, "tab_order.json")
+    saved = (mirror.App.scan_loop, mirror.Mirror.check_driver, nspire_link.Session, paths.files_dir)
+    mirror.App.scan_loop = lambda self: None
+    mirror.Mirror.check_driver = lambda self: None
+    nspire_link.Session = FakeSession
+    paths.files_dir = lambda: tmp  # The macros etc. in the test's own folder
+    app = None
+    try:
+        try:
+            app = mirror.App()
+        except Exception as e:
+            print("SKIP the calculator tabs (no window: %s)" % e)
+            return 0
+        root = app.root
+        root.geometry("1400x800+0+0")
+        root.update()
+        calcs = list(mirror.CALCS)
+        nsp, ti84, ti89 = [c.pid for c in calcs]
+
+        def pump(seconds):
+            t = mirror.time.time()
+            while mirror.time.time() - t < seconds:
+                root.update()
+                mirror.time.sleep(0.02)
+
+        def until(cond, seconds=5):
+            t = mirror.time.time()
+            while not cond() and mirror.time.time() - t < seconds:
+                pump(0.05)
+            return cond()
+
+        def plug(*pids):
+            app.found = set(pids)
+            app.scanned = True
+            app.sync()
+            root.update()
+
+        def shown_tile(pid):
+            return bool(app.all.tiles[pid]["frame"].winfo_manager())
+
+        plug(nsp, ti84, ti89)
+        ms = app.mirrors
+        f += check(until(lambda: all(ms[p].session is not None for p in ms)),
+                   "calculator tabs: three calculators found and connected (faked)")
+        f += check(all(app.tab_widgets[p]["shut"] is not None for p in ms),
+                   "calculator tabs: every calculator's tab has a ✕, plugged in or not")
+        mouse = Mouse(app)
+        app.show_tab(ti84)
+        root.update()
+        keys0 = app.tab_keys()
+        order_file = wc.load_order()
+        # ✕ pressed and slid off: nothing closes
+        shut = app.tab_widgets[nsp]["shut"]
+        mouse.press(shut)
+        mouse.release(dx=shut.winfo_width() + 15)
+        f += check(nsp in app.tab_widgets and not app.closed and not ms[nsp].released and app.current == ti84,
+                   "calculator tabs: ✕ pressed and slid off: nothing closes, the link stays")
+        # A connected calculator's ✕ (the one shown): its tab and tile go, its link is let go of
+        app.show_tab(nsp)
+        root.update()
+        box = app.tabs[nsp].macro_box
+        mouse.press(app.tab_widgets[nsp]["shut"])
+        mouse.release()
+        root.update()
+        sess = [s for s in FakeSession.opened if s.cli == ms[nsp].calc.cli]
+        f += check(nsp not in app.tab_widgets and app.closed.get(nsp) is True and not shown_tile(nsp) and
+                   shown_tile(ti84) and app.current == keys0[keys0.index(nsp) + 1],
+                   "calculator tabs: a connected one's ✕: tab and tile gone, the tab right of it shown")
+        f += check(until(lambda: ms[nsp].session is None and sess and sess[-1].closed and
+                         ms[nsp].let_go.is_set()),
+                   "calculator tabs: its link let go of (session closed, free for other software)")
+        n = sum(1 for c, _ in FakeSession.log if c == ms[nsp].calc.cli)
+        pump(1.3)
+        n2 = sum(1 for c, _ in FakeSession.log if c == ms[nsp].calc.cli)
+        live = sum(1 for c, l in FakeSession.log if c == ms[ti84].calc.cli and l.startswith("shot"))
+        f += check(n2 == n and live > 0, "calculator tabs: closed, nothing more is asked of it (%d -> %d; "
+                   "the others still polled)" % (n, n2))
+        answers = []
+        ms[nsp].queue("info", None, lambda code, lines: answers.append(code))
+        f += check(until(lambda: answers == [4]), "calculator tabs: a command for a closed one is answered "
+                   "with an error at once (nobody waits)")
+        f += check(app.reopen_btn.winfo_manager() and app.closed_entries() == [
+            (nsp, "TI-Nspire  (plugged in)")], "calculator tabs: + shows, listing it (plugged in)")
+        # Unplugged and plugged in again: closed while connected, it stays closed
+        plug(ti84, ti89)
+        plug(nsp, ti84, ti89)
+        pump(0.3)
+        f += check(nsp not in app.tab_widgets and app.closed.get(nsp) is True,
+                   "calculator tabs: one closed while plugged in stays closed when replugged")
+        # Opened again from + (its menu's entry, as a click on it runs): its place, connected again
+        app.closed_menu().invoke(1)
+        root.update()
+        f += check(app.tab_keys() == keys0 and app.current == nsp and not app.closed and
+                   not app.reopen_btn.winfo_manager() and shown_tile(nsp),
+                   "calculator tabs: + opens it again in its place, shown, its tile back")
+        f += check(until(lambda: ms[nsp].session is not None and not ms[nsp].released),
+                   "calculator tabs: opened again, it connects again")
+        k = len(FakeSession.log)
+        f += check(until(lambda: any(c == ms[nsp].calc.cli and l.startswith("shot")
+                                     for c, l in FakeSession.log[k:])),
+                   "calculator tabs: ...and its pictures are asked for again")
+        f += check(app.tabs[nsp].macro_box is box and wc.load_order() == order_file,
+                   "calculator tabs: its macros kept, the saved tab order untouched")
+        # Unplugged: closed from its tile in All screens; back by itself when plugged in again
+        plug(nsp, ti84)
+        root.update()
+        app.show_tab("all")
+        root.update()
+        app.tick()
+        f += check(app.tab_widgets[ti89]["fps"].cget("text") == "not plugged in" or
+                   app.tab_widgets[ti89]["fps"].winfo_manager() == "",
+                   "calculator tabs: the 89 unplugged")
+        tshut = app.all.tiles[ti89]["shut"]
+        mouse.press(tshut)
+        mouse.release()
+        root.update()
+        f += check(ti89 not in app.tab_widgets and app.closed.get(ti89) is False and not shown_tile(ti89) and
+                   app.current == "all", "calculator tabs: an unplugged one's ✕ on its All screens tile: gone")
+        f += check(app.closed_entries() == [(ti89, "TI-89 Titanium  (not plugged in)")],
+                   "calculator tabs: + lists it (not plugged in)")
+        plug(nsp, ti84, ti89)
+        root.update()
+        f += check(app.tab_keys() == keys0 and ti89 not in app.closed and shown_tile(ti89) and
+                   app.current == "all" and not app.reopen_btn.winfo_manager(),
+                   "calculator tabs: closed while unplugged, back by itself when plugged in (its place, "
+                   "not shown over the current tab)")
+        f += check(until(lambda: ms[ti89].session is not None), "calculator tabs: ...and connected again")
+        # Every one closed: All screens says plug one in
+        for p in (nsp, ti84, ti89):
+            app.close_calc_tab(p)
+        root.update()
+        f += check(app.tab_keys() == ["all"] and app.current == "all" and
+                   bool(app.all.empty.winfo_manager()) and len(app.closed_entries()) == 3,
+                   "calculator tabs: all closed: only All screens, its empty page, + lists three")
+    finally:
+        if app is not None:
+            for mm in list(app.mirrors.values()):
+                mm.stop(tk_side=False)
+            try:
+                app.root.destroy()
+            except Exception:
+                pass
+        (mirror.App.scan_loop, mirror.Mirror.check_driver, nspire_link.Session, paths.files_dir) = saved
+        wc.STORE = old_store
+        shutil.rmtree(tmp, ignore_errors=True)
+    return f
+
+
 def main():
     f = 0
-    for fn in (scale_checks, title_checks, order_checks, strip_icon_checks, app_icon_checks, app_checks):
+    for fn in (scale_checks, title_checks, order_checks, strip_icon_checks, app_icon_checks, app_checks,
+               calc_tab_checks):
         f += fn()
     return f
 

@@ -69,6 +69,14 @@ All screens stays first). CalcSuite remembers the order for next time. A long ti
 shortened ("Compare: TI-84 Plus CE"); rest the mouse on the tab for the full one. When the tabs
 don't all fit, the strip shows **‹ ›** to scroll (or turn the mouse wheel over the tabs).
 
+**Close a calculator's tab** with its **✕** (on the tab, or on its screen in All screens),
+plugged in or not: its tab and its screen go, and CalcSuite lets go of the calculator (no more
+pictures or keep-alive keys; TI's own software can use it). **+** after the tabs lists the
+closed ones; click one to open its tab again in its place and connect again. One closed while
+it was unplugged comes back by itself when it's plugged in; one closed while plugged in stays
+closed until you open it from **+**. Closing keeps its macros and the tab order; after a restart
+every calculator found has its tab again.
+
 **A calculator's tab** shows its screen big, with **Screenshot**, **Record**, **Send
 program...** and **Copy answer** under it, then your pinned macros, and **More ▾** with the rest
 (**Copy screen**, **Paste text**, **Reconnect**, **Program editor...**, **Make a picture...**,
