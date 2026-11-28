@@ -235,6 +235,8 @@ def main():
     failures += data_checks.main()
     import chrome_checks  # The window: screen size, tab titles, dragging tabs, smooth strip icons, app icon
     failures += chrome_checks.main()
+    import input_checks  # Remote keys (89 diamond, macros, Keys panel clicks), More, Copy screen, captures
+    failures += input_checks.main()
     print("\n%s" %("ALL PASSED" if not failures else "%d FAILURE(S)" % failures))
     return 1 if failures else 0
 

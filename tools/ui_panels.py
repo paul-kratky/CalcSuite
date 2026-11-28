@@ -167,7 +167,7 @@ def icon_image(widget, name, colour, bg, scale):
     """The icon in colour on bg as a PhotoImage (no Pillow), or None (see icon_mask)"""
     key = (name, colour, bg, scale)
     img = _icon_images.get(key)
-    if img is not None:
+    if img is not None and img.tk is widget.tk:  # Made in this Tk (a self-test makes several)
         return img
     cover = icon_mask(name, scale)
     if cover is None:
@@ -433,7 +433,9 @@ class KeysSection(object):
         outer, inner = scrolled(self.frame)
         outer.pack(fill="both", expand=True)
         self.caps = {}  # keysym -> (keycap label, calculator label)
+        self.rows = {}  # keysym -> its row (a frame: clicking it presses the keys)
         self.lit = None
+        self.build_pad(inner)
         for group, rows in self.m.calc.key_groups():
             heading(inner, group)
             for pc, calc, keysym in rows:
@@ -441,7 +443,8 @@ class KeysSection(object):
                 r.pack(fill="x", pady=1)
                 cap = th.keycap(r, pc)
                 cap.pack(side="left")
-                tk.Label(r, text="→", bg=th.PANEL, fg=th.DIM).pack(side="left", padx=6)
+                arrow = tk.Label(r, text="→", bg=th.PANEL, fg=th.DIM)
+                arrow.pack(side="left", padx=6)
                 out = tk.Label(r, text=calc, bg=th.PANEL, fg=th.FG, anchor="w", justify="left",
                                wraplength=300)
                 out.pack(side="left", fill="x", expand=True)
@@ -449,6 +452,8 @@ class KeysSection(object):
                     self.caps[keysym] = (cap, out)
                     if keysym == "Return":
                         self.caps["KP_Enter"] = (cap, out)
+                    if self.m.calc.keys_for_keysym(keysym):
+                        self.clickable(r, (arrow, out), cap, keysym, calc)
         heading(inner, "Typing")
         tk.Label(inner, text="Letters, digits and symbols type themselves%s. Ctrl+V types the "
                  "clipboard: the Symbols panel's symbols too." % (
@@ -464,6 +469,87 @@ class KeysSection(object):
         self.show_hotkeys()
         bind_wheel(inner, inner)
         self.m.listeners.append(self.pressed)
+
+    # ---- Clicking: every key reachable with the mouse (a keyboard without an F-row) ----
+    def clickable(self, row, labels, cap, keysym, calc_text):
+        """A Keys row that presses its calculator keys when clicked, lit while the mouse is on it"""
+        self.rows[keysym] = row
+
+        def hover(on):
+            bg = th.PANEL2 if on else th.PANEL
+            for w in (row,) + tuple(labels):
+                try:
+                    w.configure(bg=bg)
+                except tk.TclError:
+                    pass
+        for w in (row, cap) + tuple(labels):
+            w.configure(cursor="hand2")
+            w.bind("<Enter>", lambda e: hover(True), add="+")
+            w.bind("<Leave>", lambda e: hover(False), add="+")
+            w.bind("<Button-1>", lambda e, k=keysym: self.click_row(k))
+        for w in (cap,) + tuple(labels):
+            th.Tooltip(w, "Click to press %s on the calculator" % calc_text)
+
+    def click_row(self, keysym):
+        names = self.m.calc.keys_for_keysym(keysym)
+        if names:
+            getattr(self.m, "press", lambda *a, **k: None)(list(names), keysym=keysym,
+                         what="click %s → %s" % (calc_models.pc_label(keysym), self.m.calc.keys_label(names)))
+
+    def build_pad(self, inner):
+        """The calculator's own keys as buttons: its modifiers (sticky: one click arms it, the
+        next key takes it) and the keys that leave screens and open menus"""
+        calc = self.m.calc
+        if not calc.PAD_KEYS:
+            return
+        heading(inner, "Calculator keys")
+        mods = " / ".join(label for label, _m in calc.PAD_MODS)
+        quit_key = next((pc for pc, _c, k in (r for _g, rows in calc.key_groups() for r in rows)
+                         if k in calc.shift_keys), None)
+        th.hint(inner, "Click a key to press it on the calculator. %s stays on for the next key "
+                "(here or on the PC keyboard)%s." % (
+                    mods, "; %s on the PC is %s" % (quit_key, calc.calc_label("quit")) if quit_key else ""),
+                bg=th.PANEL).pack(fill="x", pady=(0, 6))
+        grid = tk.Frame(inner, bg=th.PANEL)
+        grid.pack(fill="x")
+        self.pad = {}       # key name or modifier -> its button
+        self.mod_buttons = {}
+        cols = 4
+        items = [("mod", label, mod) for label, mod in calc.PAD_MODS] + \
+                [("key", calc.calc_label(n), n) for n in calc.PAD_KEYS]
+        for i, (kind, text, value) in enumerate(items):
+            b = tk.Label(grid, text=text, bg=th.KEYCAP, fg=th.FG, font=(th.FONT, 9, "bold"), width=10,
+                         pady=4, highlightthickness=1, highlightbackground=th.KEYCAP_EDGE, bd=0,
+                         cursor="hand2")
+            b.grid(row=i // cols, column=i % cols, padx=(0, 4), pady=(0, 4), sticky="we")
+            if kind == "mod":
+                self.mod_buttons[value] = b
+                b.bind("<Button-1>", lambda e, v=value: getattr(self.m, "arm", lambda v: None)(v))
+                th.Tooltip(b, "%s for the next key (click again: off)" % text)
+            else:
+                self.pad[value] = b
+                b.bind("<Button-1>", lambda e, v=value: self.click_pad(v))
+                th.Tooltip(b, calc.pad_tip(value))
+            b.bind("<Enter>", lambda e, w=b: w.configure(highlightbackground=th.ACCENT), add="+")
+            b.bind("<Leave>", lambda e, w=b: w.configure(highlightbackground=th.KEYCAP_EDGE), add="+")
+        for c in range(cols):
+            grid.columnconfigure(c, weight=1, uniform="pad")
+        self.armed_note = th.hint(inner, "", bg=th.PANEL, fg=th.ACCENT)
+        self.armed_note.pack(fill="x")
+        if hasattr(self.m, "armed_listeners"):
+            self.m.armed_listeners.append(self.armed_changed)
+        self.armed_changed(getattr(self.m, "armed", None))
+
+    def click_pad(self, name):
+        if hasattr(self.m, "press"):
+            self.m.press([name], what=None if self.m.armed else "click → " + self.m.calc.calc_label(name))
+
+    def armed_changed(self, mod):
+        for v, b in getattr(self, "mod_buttons", {}).items():
+            b.configure(bg=th.ACCENT if v == mod else th.KEYCAP, fg="#000000" if v == mod else th.FG)
+        label = next((l for l, m in self.m.calc.PAD_MODS if m == mod), mod)
+        if hasattr(self, "armed_note"):
+            self.armed_note.configure(text="%s is on: the next key gets it" % label if mod else "")
 
     def show_hotkeys(self):
         for c in self.hot.winfo_children():

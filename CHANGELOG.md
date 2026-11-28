@@ -23,6 +23,35 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   screen), with 16, 20, 24 and 32 px laid out on whole pixels (not fuzzy) and every part a
   pixel inside the tile (it looked cut off at the corner).
 
+### Added
+
+- **Click to press, no F-row needed.** Every row of the Keys panel presses its calculator keys
+  when clicked (F12 → 2nd QUIT, F5 → GRAPH...; lit under the mouse, "Click to press"), and
+  **Calculator keys** at its top has the keys that leave screens and open menus with sticky
+  modifiers: 2nd and alpha (TI-84 Plus CE), 2nd, ◆ and alpha (TI-89 Titanium), ctrl and shift
+  (TI-Nspire). A lit modifier goes to the next key, clicked or typed. **Shift+Esc** is 2nd QUIT
+  on the 84 and the 89.
+- **Saved where?** Screenshot and Record show a note at the bottom of the window ("Saved
+  screenshot: ti84-....png", "Saved recording: ... (GIF and MP4)") with **Open folder**; the
+  status line says it too, and what went wrong when saving failed.
+
+### Fixed
+
+- **TI-89 Titanium: Y=, WINDOW, GRAPH, TBLSET, TABLE, ≈ and DEL did nothing** (the built-in Go
+  to macros said "Played" and the 89 stayed on Home). Their codes had diamond as 8192, TILP's
+  TI-92 Plus value (on an 89 that is shift); the 89's diamond is 16384 (TIGCC). A Go to macro
+  now says when the screen didn't change, and a key the link refused stops it with the link's
+  message.
+- **Copy screen closed CalcSuite** (no error, no log: an abort). The clipboard is now written
+  on a thread of its own, never inside Tk's thread, with every Win32 call typed and checked;
+  the self-test puts a picture on the real clipboard and reads it back.
+- **Screenshots were smaller than the mirror** (2x). They, Copy screen and the MP4 are now 4x on
+  the TI-84 Plus CE, 6x on the TI-89 Titanium, 2x on the TI-Nspire, or the mirror's zoom when
+  that's bigger; whole pixels, never smoothed. A frame whose first pixels were space-like bytes
+  was read shifted; no longer.
+- **More ▾** opens above the button when the screen has no room below it (a maximised window),
+  and says so in the status line if it can't open.
+
 ## [1.0.3] - 2026-11-28
 
 ### Added

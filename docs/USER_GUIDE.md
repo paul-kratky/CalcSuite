@@ -119,6 +119,16 @@ What you type goes to the calculator: letters, digits and symbols as themselves 
 lower case is the capital). Keys go first: the picture catches up when you pause. The **Keys**
 panel lists every key for the calculator in front of you.
 
+**No F-row on your keyboard?** Click instead: every row of the Keys panel presses its
+calculator keys (F12 → 2nd QUIT, F5 → GRAPH, ...), and **Calculator keys** at its top has the
+keys that leave screens and open menus (the 84: 2nd QUIT, CLEAR, MODE, Y=, GRAPH...; the 89:
+2nd QUIT, ESC, HOME, APPS, F1-F5...; the Nspire: esc, home, menu, doc, tab...) with the
+modifiers **2nd** and **alpha** (the 84), **2nd**, **◆** and **alpha** (the 89), **ctrl** and
+**shift** (the Nspire). A modifier is sticky: click it (it lights up), then the next key (a
+click, or a key on the PC keyboard) gets it: 2nd then GRAPH is TABLE on the 84, ◆ then F3 is
+GRAPH on the 89. Click it again to turn it off. **Shift+Esc** is **2nd QUIT** on the 84 and the
+89: it leaves the graph, a table or a menu for the home screen.
+
 | PC key | TI-Nspire | TI-84 Plus CE | TI-89 Titanium |
 | --- | --- | --- | --- |
 | Enter, arrows | enter, arrows | ENTER, arrows | ENTER, arrows |
@@ -129,6 +139,7 @@ panel lists every key for the calculator in front of you.
 | F1 ... F5 | home, menu, doc, catalog, var | Y=, WINDOW, ZOOM, TRACE, GRAPH | F1 ... F5 |
 | F6 ... F12 | | MODE, MATH, APPS, PRGM, VARS, STAT, QUIT | F6, F7, F8, APPS, MODE, CATALOG, CLEAR |
 | Home | | | HOME |
+| Shift+Esc | | 2nd QUIT | 2nd QUIT (2nd ESC) |
 | Ctrl+V | types the PC's clipboard text, symbols too (new lines are Enter) | the same | the same |
 | Ctrl+C | copies the screen as a picture | the same | the same |
 | Ctrl+Shift+C / V | the handheld's own copy / paste | | |
@@ -154,7 +165,10 @@ it); **Stop** ends it. **Edit...** renames a macro, moves keys up or down, remov
 `CalcSuite files\macros\<model>.json`. Each calculator comes with **Go to** macros that only
 open a screen or a menu (the 84: Home, Y=, WINDOW, TABLE, MODE, STAT EDIT, MATRIX, PRGM, MEM;
 the 89: Home, Y=, WINDOW, GRAPH, TABLE, Var-Link, MODE; the Nspire: Home, the Scratchpad's
-Calculate and Graph) and an example with waits; **Duplicate** one to change it.
+Calculate and Graph) and an example with waits; **Duplicate** one to change it. A Go to macro
+looks at the screen afterwards and says so when it didn't change (the calculator was there
+already, or ignored the keys on a dialog: ESC or QUIT first); a key the link refused stops the
+macro with the link's own message.
 
 **Pin under the screen** puts a macro (yours or a Go to) as a button after Copy answer;
 **Unpin** takes it away. **Hotkey ▾** gives it **Ctrl+1** to **Ctrl+9**: on that calculator's
@@ -200,10 +214,18 @@ From the command line: `ti84-cli serve`, then `fast status`, `fast on tools/fast
 
 ## Screenshots and recordings
 
-**Screenshot** saves a PNG in `CalcSuite files\captures`. **Record** records the screen
+**Screenshot** saves a PNG in `CalcSuite files\captures`, crisp (whole pixels, never smoothed)
+and at least as big as the mirror shows it: the TI-84 Plus CE 4x (1280 x 960), the TI-89
+Titanium 6x (960 x 600), the TI-Nspire 2x (640 x 480). A note at the bottom of the window
+names the file, with **Open folder** (Explorer, the file selected); the tab's status line says
+it too, and what went wrong when it couldn't. **Copy screen** (Ctrl+C, or More) puts the same
+picture on the clipboard. **Record** records the screen
 straight from the app, up to 3 minutes: always a GIF, and an MP4 too with
 [ffmpeg](https://ffmpeg.org/). No ffmpeg on your PC? The first time you press Record, CalcSuite
-offers to download it for you (free, about 39 MB, once). Say no to keep the GIF only.
+offers to download it for you (free, about 39 MB, once). Say no to keep the GIF only. When it
+stops, a note names the recording ("Saved recording: ti84-... (GIF and MP4)") with **Open
+folder**. The MP4 is as big as a screenshot; the GIF is 2x (the 89's 4x), as its encoder is
+slower. Both keep whole pixels.
 
 ## Sending programs
 

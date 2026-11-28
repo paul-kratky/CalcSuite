@@ -70,6 +70,8 @@ sys.path.insert(0, os.path.join(HERE, "nspire_cli"))
 sys.path.insert(0, os.path.join(HERE, "ti84_cli"))
 import nspire_link  # noqa: E402
 import recorder  # noqa: E402
+import win_clipboard  # noqa: E402
+import toast  # noqa: E402
 import calc_manager  # noqa: E402
 import send_ti  # noqa: E402
 import calc_models  # noqa: E402
@@ -100,6 +102,19 @@ if getattr(sys, "frozen", False):
 else:
     KIT = os.path.dirname(HERE)
 SCALE = 2
+# Screenshots, Copy screen and MP4 recordings: this many times the calculator's own pixels
+# (nearest neighbour: crisp), or the big screen's zoom when that's more. Before 1.0.4 they
+# were 2x, smaller than the mirror (bench, 2026-11-28: "more low-res than the mirror").
+CAPTURE_SCALE = {"nspire": 2, "ti84": 4, "ti89": 6}  # 640x480, 1280x960, 960x600
+# GIFs: their encoder is plain Python (recorder.py), so a bit smaller than the MP4
+GIF_SCALE = {"nspire": 2, "ti84": 2, "ti89": 4}
+
+
+def recording_names(paths):
+    """['x/ti84-1.gif', 'x/ti84-1.mp4'] -> 'ti84-1 (GIF and MP4)'"""
+    stem = os.path.splitext(os.path.basename(paths[0]))[0]
+    kinds = " and ".join(os.path.splitext(p)[1][1:].upper() for p in sorted(paths, key=lambda p: not p.endswith(".gif")))
+    return "%s (%s)" % (stem, kinds)
 PASTE_MAX = 4000  # Characters one paste may type
 KEEPALIVE_S = 60  # A do-nothing key this often while a calculator is connected and idle (0: never)
 # Seconds after these commands with no screenshot, Fast mode frame or keep-alive key: the
@@ -182,45 +197,6 @@ def migrate_documents(old=OLD_KIT, new=None):
     return copied
 
 
-def set_clipboard_image(w, h, rgb, scale):
-    """Puts an RGB picture on the Windows clipboard (CF_DIB), enlarged by `scale`"""
-    import ctypes
-    import struct
-    sw, sh = w * scale, h * scale
-    stride = (sw * 3 + 3) & ~3
-    rows = []
-    for y in range(h - 1, -1, -1):  # A DIB stores the bottom row first
-        line = bytearray()
-        for x in range(w):
-            r, g, b = rgb[(y * w + x) * 3:(y * w + x) * 3 + 3]
-            line += bytes((b, g, r)) * scale
-        line += b"\x00" * (stride - len(line))
-        rows.extend([bytes(line)] * scale)
-    data = struct.pack("<IiiHHIIiiII", 40, sw, sh, 1, 24, 0, stride * sh, 2835, 2835, 0, 0)
-    data += b"".join(rows)
-    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
-    k32.GlobalAlloc.restype = ctypes.c_void_p
-    k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
-    k32.GlobalLock.restype = ctypes.c_void_p
-    k32.GlobalLock.argtypes = [ctypes.c_void_p]
-    k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-    u32.SetClipboardData.restype = ctypes.c_void_p
-    u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
-    u32.OpenClipboard.argtypes = [ctypes.c_void_p]
-    handle = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
-    ptr = k32.GlobalLock(handle)
-    ctypes.memmove(ptr, data, len(data))
-    k32.GlobalUnlock(handle)
-    if not u32.OpenClipboard(None):
-        raise OSError("the clipboard is busy")
-    try:
-        u32.EmptyClipboard()
-        if not u32.SetClipboardData(8, handle):  # CF_DIB; Windows owns it from here
-            raise OSError("the clipboard refused the picture")
-    finally:
-        u32.CloseClipboard()
-
-
 def prepare_for_nspire(path):
     """A .py checked and turned into a .tns (as tools/flash.py does), a .tns as it is.
     Returns (the file to send, None) or (None, why not)."""
@@ -290,6 +266,8 @@ class Mirror(object):
         self.listeners = []     # fn(keysym) called after a key press (the Keys panel)
         self.key_taps = []      # fn(line) for every key command queued (recording a macro)
         self.click_acted = 0.0  # When a single click last pressed keys (double click skips)
+        self.armed = None       # A sticky modifier the Keys panel armed (2nd, alpha, diamond, ctrl, shift)
+        self.armed_listeners = []  # fn(modifier or None) when it changes (Tk's thread)
         # Fast mode (the TI-84 Plus CE only, experimental, off until set_fast(True)): see
         # set_fast() and docs/dev/FAST84_PLAN.md
         self.fast_state = "off"  # off | starting | on | stopping | lost | error
@@ -640,6 +618,8 @@ class Mirror(object):
     # ---- Keys ----
     def key_names(self, ev):
         """The calculator key names for a PC key press"""
+        if ev.state & 0x1 and not ev.state & 0x4 and "Shift+" + ev.keysym in self.calc.shift_keys:
+            return list(self.calc.shift_keys["Shift+" + ev.keysym])  # Shift+Esc: 2nd QUIT
         names = self.calc.tk_keys.get(ev.keysym)
         if names is None and ev.char and ev.char.isprintable():
             names = [ev.char]
@@ -664,6 +644,13 @@ class Mirror(object):
         if not self.keys_on.get() or self.session is None:
             return
         names = self.key_names(ev)
+        keysym = ev.keysym
+        if shift and not ctrl and "Shift+" + keysym in self.calc.shift_keys:
+            keysym = "Shift+" + keysym
+        if names and self.armed:  # A modifier armed in the Keys panel: this key takes it
+            names = self.with_modifier(names)
+            if names is None:
+                return
         codes = []
         for name in names:
             code = self.calc.code_for(name)
@@ -674,7 +661,57 @@ class Mirror(object):
         for name, code in zip(names, codes):
             self.queue("key " + self.calc.key_fmt % code, "Key %s" % name)
         if names:
-            self.pressed(ev.keysym, ev.char, names)
+            self.pressed(keysym, ev.char, names)
+
+    # ---- Sticky modifiers and clicked keys (the Keys panel: no F-row needed) ----
+    def arm(self, mod):
+        """Arms a modifier for the next key (the same one again: off)"""
+        self.armed = None if self.armed == mod or mod is None else mod
+        for fn in list(self.armed_listeners):
+            try:
+                fn(self.armed)
+            except tk.TclError:
+                pass
+
+    def with_modifier(self, names):
+        """The armed modifier applied to the next key (and disarmed): its key names, or None
+        (said in the status line) when the calculator has no such combination"""
+        mod = self.armed
+        self.arm(None)
+        label = next((l for l, m in self.calc.PAD_MODS if m == mod), mod)
+        if len(names) != 1:
+            self.set_status("%s + %s: no such key on the %s (%s is off again)" % (
+                label, self.calc.keys_label(names), self.calc.title, label))
+            return None
+        out = self.calc.modified(mod, names[0])
+        if out is None:
+            self.set_status("%s + %s: no such key on the %s over the link (%s is off again)" % (
+                label, self.calc.keys_label(names), self.calc.title, label))
+            return None
+        return [out]
+
+    def press(self, names, keysym=None, what=None):
+        """Key names clicked in the Keys panel (a row, or a calculator key): the armed modifier
+        applies. Says in the status line why nothing went. True when queued."""
+        if self.session is None:
+            self.set_status("The %s isn't connected yet: nothing was pressed" % self.calc.title)
+            return False
+        if not self.keys_on.get():
+            self.set_status("The keyboard is off for the %s (Keyboard, under the screen)" % self.calc.title)
+            return False
+        if self.armed:
+            names = self.with_modifier(list(names))
+            if names is None:
+                return False
+            keysym, what = None, None
+        codes = [self.calc.resolve(n) for n in names]
+        if not names or any(c is None for c in codes):
+            self.set_status("No %s key for %s" % (self.calc.title, self.calc.keys_label(names)))
+            return False
+        self.queue("keys " + " ".join(self.calc.key_fmt % c for c in codes),
+                   "Key %s" % self.calc.keys_label(names))
+        self.pressed(keysym, None, names, text=what or "click → " + self.calc.keys_label(names))
+        return True
 
     def pressed(self, keysym, char, names, text=None):
         """Remembers a press for the Last key line, the key-history strip and the Keys panel"""
@@ -762,10 +799,20 @@ class Mirror(object):
             return
         try:
             w, h, rgb = recorder.read_ppm(self.frame_path)
-            set_clipboard_image(w, h, rgb, 2 if w >= 320 else 6)
-            self.set_status("Screen copied: paste it anywhere (Ctrl+V)")
+            scale = self.capture_scale(w)
+            dib = win_clipboard.make_dib(w, h, rgb, scale)
         except (OSError, ValueError) as e:
-            self.set_status("Couldn't copy: %s" % e)
+            self.set_status("Couldn't copy the screen: %s" % e)
+            return
+        self.set_status("Copying the screen...")
+
+        def done(err):  # On the clipboard's own thread (win_clipboard.put_dib)
+            if err:
+                log_error("copying the %s's screen" % self.calc.title, detail=err)
+                self.set_status("Couldn't copy the screen: %s" % err)
+            else:
+                self.set_status("Screen copied (%d x %d): paste it anywhere (Ctrl+V)" % (w * scale, h * scale))
+        win_clipboard.put_dib(dib, done)
 
     # ---- The mouse on the screen (x, y in the calculator's pixels) ----
     def on_click(self, x, y):
@@ -803,28 +850,57 @@ class Mirror(object):
         os.makedirs(os.path.join(KIT, "captures"), exist_ok=True)
         return os.path.join(KIT, "captures", time.strftime(self.calc.slug + "-%Y%m%d-%H%M%S"))
 
+    def capture_scale(self, w=None):
+        """How many times bigger screenshots, copies and MP4s are than the calculator's own
+        pixels: CAPTURE_SCALE, or the big screen's zoom when that's more (never smaller than
+        the mirror shows it; whole numbers only, so the pixels stay crisp)"""
+        scale = CAPTURE_SCALE.get(self.calc.slug, 2)
+        for v in self.views:
+            if getattr(v, "big", False) and v.zoom:  # (zoom, subsample): x 4.5 is (9, 2)
+                scale = max(scale, -(-v.zoom[0] // max(1, v.zoom[1])))
+        return max(1, min(8, scale))
+
     def screenshot(self):
         if not os.path.isfile(self.frame_path):
-            self.set_status("No picture yet")
+            self.set_status("No picture yet: wait for the screen to show, then Screenshot")
+            self.toast("Screenshot: no picture yet (the calculator isn't showing)", error=True)
             return
         out = self.capture_stem() + ".png"
         try:
-            nspire_link.ppm_to_png(self.frame_path, out, 2)
-            self.set_status("Saved %s" % out)
+            w, h = nspire_link.ppm_to_png(self.frame_path, out, self.capture_scale())
         except (OSError, ValueError) as e:
-            self.set_status("Couldn't save: %s" % e)
+            self.set_status("Couldn't save the screenshot: %s" % e)
+            self.toast("Couldn't save the screenshot: %s" % e, error=True)
+            return
+        self.set_status("Saved screenshot: %s (%d x %d) in %s" % (os.path.basename(out), w, h, os.path.dirname(out)))
+        self.toast("Saved screenshot: %s" % os.path.basename(out), out)
+
+    def toast(self, text, path=None, error=False):
+        """A short note at the bottom of the window this calculator's tab is in (any thread)"""
+        def show():
+            try:
+                tab = self.app.tabs.get(self.calc.pid) if hasattr(self.app, "tabs") else None
+                where = tab.frame.winfo_toplevel() if tab is not None else self.app.root
+                toast.show(where, text, path, error)
+            except (tk.TclError, AttributeError):
+                pass
+        try:
+            self.app.root.after(0, show)
+        except (tk.TclError, RuntimeError):
+            pass
 
     def toggle_record(self):
         with self.rec_lock:
             rec = self.rec
             if rec is None:
+                scale, gif = self.capture_scale(), GIF_SCALE.get(self.calc.slug, 2)
                 if self.app.burn_keys.get():  # The key strip in every frame, from the start
                     burner = key_strip.Burner(lambda: list(self.history))
                     w = self.native[0] if self.native else 320
-                    scale = max(1, SCALE // burner.zoom_for(w))
-                    self.rec = recorder.Recorder(scale, burner)
+                    z = burner.zoom_for(w)  # The strip enlarges the frame by this already
+                    self.rec = recorder.Recorder(max(1, scale // z), burner, gif_scale=max(1, gif // z))
                 else:
-                    self.rec = recorder.Recorder(SCALE)
+                    self.rec = recorder.Recorder(scale, gif_scale=gif)
                 if os.path.isfile(self.frame_path):
                     self.rec.add(self.frame_path)  # The recording starts with what's on screen
             else:
@@ -835,7 +911,8 @@ class Mirror(object):
             self.offer_ffmpeg()
             return
         if not rec.frames:
-            self.set_status("Nothing was recorded")
+            self.set_status("Nothing was recorded (no picture came from the calculator)")
+            self.toast("Recording: nothing was recorded (no picture came from the calculator)", error=True)
             return
         self.set_status("Saving the recording...")
         stem = self.capture_stem()
@@ -843,10 +920,20 @@ class Mirror(object):
         def work():
             try:
                 paths = rec.save(stem)
-                self.set_status("Saved " + " and ".join(os.path.basename(p) for p in paths) +
-                                " in " + os.path.dirname(stem))
             except Exception as e:  # A recording must never take the window down
+                log_error("saving the %s's recording" % self.calc.title)
                 self.set_status("Couldn't save the recording: %s" % e)
+                self.toast("Couldn't save the recording: %s" % e, error=True)
+                return
+            if not paths:
+                self.set_status("Couldn't save the recording: nothing was written")
+                self.toast("Couldn't save the recording: nothing was written", error=True)
+                return
+            names = recording_names(paths)
+            self.set_status("Saved recording: %s in %s" % (names, os.path.dirname(stem)))
+            self.toast("Saved recording: %s" % names, paths[0])
+
+        threading.Thread(target=work, daemon=True).start()
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1292,10 +1379,22 @@ class Tab(object):
             self.more.add_separator()
             for m in self.pins_hidden:
                 self.more.add_command(label="Macro: " + m["name"], command=lambda m=m: box.play(m, self.frame))
+        # Under the button, or above it when the screen ends first (the button row is at the
+        # window's bottom: in a maximised window the menu went past the screen's edge)
         try:
-            self.more.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+            self.more.update_idletasks()
+            x, y = b.winfo_rootx(), b.winfo_rooty() + b.winfo_height()
+            if y + self.more.winfo_reqheight() > b.winfo_screenheight() - 48:  # 48: the taskbar
+                y = max(0, b.winfo_rooty() - self.more.winfo_reqheight())
+            self.more.tk_popup(x, y)
+        except tk.TclError:
+            log_error("opening More on the %s's tab" % self.m.calc.title)
+            self.m.set_status("More couldn't open (errors.log has the details)")
         finally:
-            self.more.grab_release()
+            try:
+                self.more.grab_release()
+            except tk.TclError:
+                pass
 
     def link_state(self, up):
         """The App's tick: Reconnect shows beside More only while the link is down"""

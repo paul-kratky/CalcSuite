@@ -437,14 +437,14 @@ def goto_checks():
         "nspire": {"Home": ["home"], "Scratchpad: Calculate": ["home", "a"], "Scratchpad: Graph": ["home", "b"]},
     }
     labels = {"ti84": {"TABLE": "TABLE", "MATRIX": "MATRIX", "MEM": "MEM", "Home": "2nd QUIT"},
-              "ti89": {"Var-Link": "VAR-LINK", "Y=": "Y="}}
+              "ti89": {"Var-Link": "VAR-LINK", "Y=": "◆Y=", "GRAPH": "◆GRAPH"}}
     for slug, table in want.items():
         got = {m["name"][6:]: [s["key"] for s in m["steps"]] for m in mc.builtins(slug) if m.get("go")}
         f += check(got == table, "Go to macros (%s): %s" % (slug, ", ".join(sorted(got))))
         codes = [mc.code_of(slug, k) for keys in table.values() for k in keys]
         f += check(all(c is not None for c in codes), "Go to macros (%s): every key has a code" % slug)
         for name, lab in labels.get(slug, {}).items():
-            f += check(mc.label_of(slug, table[name][-1]) == lab, "Go to %s on the %s presses %s" % (name, slug, lab))
+            f += check(mc.label_of(slug, table[name][-1]) == lab, "Go to %s on the %s presses %s" % (name, slug, lab.replace("◆", "diamond ")))
         for m in mc.builtins(slug):
             if m.get("go"):
                 bad = [k for k, _w in mc.risky_keys(slug, m)]

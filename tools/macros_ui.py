@@ -170,17 +170,27 @@ class MacroBox(object):
             return False
         mirror = self.m
         fmt = self.calc.key_fmt
+        link_said = []  # The link helper's ERR line for keys it refused (said when it stops)
+        before = self.screen_now()  # A "Go to" macro that leaves the screen as it was says so
 
         def send(codes, done):
             if not mirror.running or mirror.session is None:
+                link_said.append("the %s isn't connected" % self.calc.title)
                 return False
-            mirror.queue("keys " + " ".join(fmt % c for c in codes), None,
-                         lambda code, lines: done(code == 0))
+
+            def answered(code, lines):
+                if code != 0:
+                    err = [l[4:].strip() for l in lines if l.startswith("ERR")]
+                    link_said.append(err[-1] if err else "the link answered %d" % code)
+                done(code == 0)
+            mirror.queue("keys " + " ".join(fmt % c for c in codes), None, answered)
             return True
 
         def ended(ok, why):
+            if not ok and link_said:
+                why = "%s (%s)" % (why, link_said[-1])
             try:
-                parent.after(0, lambda: self.played(m, ok, why))
+                parent.after(0, lambda: self.played(m, ok, why, before))
             except (tk.TclError, RuntimeError):
                 pass
         self.player = mc.Player(segments, send, ended)
@@ -197,10 +207,40 @@ class MacroBox(object):
         if self.player is not None:
             self.player.stop()
 
-    def played(self, m, ok, why):
+    # A "Go to" macro: the screen is looked at this long after the keys went (a picture of
+    # the 84 Plus CE takes ~1.4 s), and it says so when nothing changed
+    CHECK_AFTER_MS = 3500
+
+    def screen_now(self):
+        """The calculator's last picture (bytes), or None"""
+        try:
+            with open(self.m.frame_path, "rb") as f:
+                return f.read()
+        except (OSError, AttributeError, TypeError):
+            return None
+
+    def played(self, m, ok, why, before=None):
         self.player = None
-        self.say("Played %s" % m["name"] if ok else "%s stopped: %s" % (m["name"], why))
+        if not ok:
+            self.say("%s stopped: %s" % (m["name"], why))
+        elif m.get("go") and before is not None:
+            self.say("Played %s: checking the calculator's screen..." % m["name"])
+            try:
+                self.m.root.after(self.CHECK_AFTER_MS, lambda: self.check_moved(m, before))
+            except (tk.TclError, AttributeError):
+                self.say("Played %s" % m["name"])
+        else:
+            self.say("Played %s" % m["name"])
         self.state()
+
+    def check_moved(self, m, before):
+        """After a "Go to" macro: did the screen change?"""
+        if self.screen_now() == before:
+            self.say("Played %s, but the %s's screen didn't change: it was there already, or it "
+                     "ignored the keys (on a dialog or a busy screen: press ESC/QUIT and play it "
+                     "again)" % (m["name"], self.calc.title))
+        else:
+            self.say("Played %s" % m["name"])
 
 
 class MacrosSection(object):
