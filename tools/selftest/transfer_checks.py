@@ -31,6 +31,7 @@ for _p in (TOOLS, HERE, os.path.join(TOOLS, "ti84_cli")):
 import calc_files as cf  # noqa: E402
 import program_library as pl  # noqa: E402
 import send_ti  # noqa: E402
+from fake89 import draw_labels_89  # noqa: E402
 
 
 def check(ok, what):
@@ -190,10 +191,11 @@ class Fake89(object):
         def dot(x, y):
             i = (y * 160 + x) * 3
             px[i:i + 3] = b"\x00\x00\x00"
-        cols = db.HOME_89_DIVIDERS if self.screen in ("home", "busy") else (20, 21, 124, 125)
+        cols = db.HOME_89_DIVIDERS if self.screen in ("home", "busy", "running") else (20, 21, 124, 125)
         for x in cols:
             for y in range(1, 15):
                 dot(x, y)
+        draw_labels_89(dot, greyed=self.screen == "running")
         if self.screen == "busy":
             for x in range(10, 60):
                 dot(x, 86)
@@ -230,6 +232,11 @@ def home89_checks():
     link = Fake89("dialog", {("dialog", "keys 108 115"): "home"})
     ok, how = send_ti.home_89(link, tmp, sleep=nap)
     f += check(ok is True and how[-1] == "ESC, HOME", "89 in a dialog: ESC then HOME")
+    link = Fake89("running")  # A program's dialog over Home: the toolbar is greyed (bench)
+    ok, why = send_ti.home_89(link, tmp, sleep=nap)
+    f += check(ok is False and "program is running" in why and
+               not [l for l in link.log if not l.startswith("shot")],
+               "89 running a program: no key pressed (ESC would go to the program), says why")
     link = Fake89("stuck")
     ok, why = send_ti.home_89(link, tmp, sleep=nap)
     cmds = [l for l in link.log if not l.startswith("shot")]
