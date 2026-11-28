@@ -1565,7 +1565,8 @@ class AllScreens(object):
         self.empty_buttons = {}
         for k, (text, cmd) in enumerate((("Program editor", lambda: app.open_editor_tab()),
                                          ("Solver builder", lambda: app.open_solver_builder()),
-                                         ("Make a picture", lambda: app.open_picture()))):
+                                         ("Make a picture", lambda: app.open_picture()),
+                                         ("PC copies", lambda: app.open_pc_copies()))):
             b = th.button(row, text, cmd)
             b.pack(side="left", padx=(0 if k == 0 else 8, 0))
             self.empty_buttons[text] = b
@@ -1676,6 +1677,9 @@ class App(object):
         # Writing programs needs no calculator: the editor is always one click away
         self.write_btn = th.button(strip, "Write a program", lambda: self.open_editor_tab(), bg=th.PANEL)
         self.write_btn.pack(side="right", pady=6, before=self.strip)
+        # The PC copies (CEmu, TiEmu) open without a calculator: always one click away too
+        self.pccopies_btn = th.button(strip, "PC copies", lambda: self.open_pc_copies(), bg=th.PANEL)
+        self.pccopies_btn.pack(side="right", pady=6, padx=(0, 6), before=self.strip)
         # Tabs that don't fit: a run of them with these to scroll; the marker while dragging one
         self.tab_left = tk.Label(self.strip, text="‹", bg=th.PANEL, fg=th.FG, font=(th.FONT, 13),
                                  padx=7, cursor="hand2")
@@ -1862,7 +1866,7 @@ class App(object):
         self.fit_tabs_job = None
         try:
             avail = (self.root.winfo_width() - self.pop_btn.winfo_reqwidth() -
-                     self.write_btn.winfo_reqwidth() - 40)
+                     self.write_btn.winfo_reqwidth() - self.pccopies_btn.winfo_reqwidth() - 46)
             if avail <= 100:
                 return
             keys = self.tab_keys()
@@ -2029,6 +2033,13 @@ class App(object):
                 self.editor.open_path(path)
         self.show_tab("editor")
         return self.editor
+
+    def open_pc_copies(self):
+        """PC copies (pc_copies.py): every saved ROM with Open, Make a PC copy, Import a ROM file
+        and Show ROMs folder, in a tab; no calculator needed"""
+        import pc_copies
+        return self.open_tool_tab("pccopies", "PC copies",
+                                  lambda parent: pc_copies.PcCopiesPanel(parent, self).frame)
 
     def open_solver_builder(self):
         """The Solver builder (in a tab), through the Program editor (its Send and Open in the

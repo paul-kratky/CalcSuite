@@ -120,9 +120,9 @@ def _rgb(c):
 def dot_image(widget, colour, bg, size):
     """A round dot of colour on bg, size x size pixels, its edge blended (4 x 4 samples a
     pixel), as a PhotoImage (no Pillow). Kept: one per colour, background and size."""
-    key = (colour, bg, size)
+    key = (id(widget.tk), colour, bg, size)  # Per Tk: a self-test makes more than one
     img = _dot_images.get(key)
-    if img is not None:
+    if img is not None and img.tk is widget.tk:
         return img
     fc, bc = _rgb(colour), _rgb(bg)
     r = size / 2.0

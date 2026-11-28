@@ -73,10 +73,15 @@ def top_style(child, original):
     return (original & ~WS_CHILD & ~WS_MINIMIZE & ~WS_MAXIMIZE) & 0xFFFFFFFF
 
 
-def fit_rect(w, h, aspect=None):
+def fit_rect(w, h, aspect=None, size=None):
     """Where the child goes in a frame of w x h (client pixels): all of it, or (aspect: its
-    width / height, e.g. a calculator's) the biggest such rectangle, centred. At least 1 x 1."""
+    width / height, e.g. a calculator's) the biggest such rectangle, centred, or (size: (cw, ch),
+    a window that keeps its own size, like TiEmu's skin) that size centred (cut to the frame).
+    At least 1 x 1."""
     w, h = max(1, int(w)), max(1, int(h))
+    if size:
+        cw, ch = max(1, min(w, int(size[0]))), max(1, min(h, int(size[1])))
+        return (w - cw) // 2, (h - ch) // 2, cw, ch
     if not aspect:
         return 0, 0, w, h
     cw = min(w, int(round(h * aspect)))
@@ -139,8 +144,16 @@ class Win32(object):
         u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
         u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
         u.PostMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+        u.MapVirtualKeyW.argtypes = [ctypes.c_uint, ctypes.c_uint]
         u.SetFocus.argtypes = [wintypes.HWND]
         u.SetFocus.restype = wintypes.HWND
+        u.GetFocus.restype = wintypes.HWND
+        u.GetForegroundWindow.restype = wintypes.HWND
+        u.IsChild.argtypes = [wintypes.HWND, wintypes.HWND]
+        u.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        u.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        u.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
         u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
         u.SetForegroundWindow.argtypes = [wintypes.HWND]
         u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -223,7 +236,83 @@ class Win32(object):
         self.u.ShowWindow(hwnd, how)
 
     def focus(self, hwnd):
-        return bool(self.u.SetFocus(hwnd))
+        """The keyboard to hwnd. An embedded window of another process shares our input queue,
+        so SetFocus works from here; when it doesn't take (the queues weren't attached yet), the
+        two threads are attached first (AttachThreadInput: what SetParent does too)."""
+        u = self.u
+        u.SetFocus(hwnd)
+        if self.focused_in(hwnd):
+            return True
+        k = self.ct.windll.kernel32
+        theirs = u.GetWindowThreadProcessId(hwnd, None)
+        ours = k.GetCurrentThreadId()
+        if theirs and theirs != ours:
+            u.AttachThreadInput(ours, theirs, True)
+            u.SetFocus(hwnd)
+        return self.focused_in(hwnd)
+
+    def post_key(self, hwnd, vk, up=False):
+        """Posts a key press or release to a window (WM_KEYDOWN / WM_KEYUP; Alt as the system
+        key it is), as if typed while it had the keyboard: the emulator tab's clickable keypad"""
+        scan = self.u.MapVirtualKeyW(vk, 0) & 0xFF
+        lp = 1 | (scan << 16) | ((0xC0000000) if up else 0)
+        if vk == 0x12:
+            lp |= 0x20000000  # The context bit: Alt is down
+            msg = 0x0105 if up else 0x0104
+        else:
+            msg = 0x0101 if up else 0x0100
+        return bool(self.u.PostMessageW(hwnd, msg, vk, lp))
+
+    def send_key(self, vk, shift=False, up=False):
+        """A real key press or release (SendInput), Shift with it when shift: it goes to the
+        window with the keyboard, so the caller gives the emulator the keyboard first"""
+        ct, wt = self.ct, self.wt
+
+        class KI(ct.Structure):
+            _fields_ = [("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD), ("time", wt.DWORD),
+                        ("dwExtraInfo", ct.c_size_t)]
+
+        class INPUT(ct.Structure):
+            _fields_ = [("type", wt.DWORD), ("ki", KI), ("pad", ct.c_byte * 8)]
+        seq = [(0x10, False)] if shift and not up else []
+        seq.append((vk, up))
+        if shift and up:
+            seq.append((0x10, True))
+        arr = (INPUT * len(seq))()
+        for i, (v, u) in enumerate(seq):
+            arr[i].type = 1
+            arr[i].ki.wVk = v
+            arr[i].ki.wScan = self.u.MapVirtualKeyW(v, 0) & 0xFF
+            arr[i].ki.dwFlags = 0x0002 if u else 0
+        return self.u.SendInput(len(seq), arr, ct.sizeof(INPUT)) == len(seq)
+
+    def get_focus(self):
+        """The window with the keyboard in our (shared) input queue, or 0"""
+        return int(self.u.GetFocus() or 0)
+
+    def focused_in(self, hwnd):
+        """hwnd or one of its child windows has the keyboard"""
+        f = self.get_focus()
+        return bool(f) and (f == hwnd or bool(self.u.IsChild(hwnd, f)))
+
+    def mouse_down(self):
+        """(the left button is down or was pressed since the last look, the cursor's screen x, y)"""
+        u, wt = self.u, self.wt
+        state = u.GetAsyncKeyState(0x01)  # VK_LBUTTON
+        pt = wt.POINT()
+        u.GetCursorPos(self.ct.byref(pt))
+        return bool(state & 0x8001), pt.x, pt.y
+
+    def foreground_root(self):
+        """The top-level window that has the user's attention (the foreground one), or 0"""
+        h = self.u.GetForegroundWindow()
+        return int(self.u.GetAncestor(h, 2) or 0) if h else 0  # GA_ROOT
+
+    def root_of(self, hwnd):
+        return int(self.u.GetAncestor(hwnd, 2) or 0)
+
+    def is_window_visible(self, hwnd):
+        return bool(self.u.IsWindowVisible(hwnd))
 
     def foreground(self, hwnd):
         self.u.SetForegroundWindow(hwnd)
@@ -266,6 +355,7 @@ FAILED = "failed"       # It didn't start, or never showed a window
 WINDOW_WAIT_S = 30.0    # The window has this long to appear (CEmu: ~1-3 s; TiEmu converts a ROM first)
 CLOSE_WAIT_S = 6.0     # After WM_CLOSE (CEmu saves its state), then the process is ended
 KEEP_EVERY_S = 0.5      # How often poll() puts a window that moved itself back in place
+SWEEP_S = 15.0          # After the window is taken in, this long poll() closes stray windows (CEmu's docks)
 
 
 class EmuSession(object):
@@ -279,9 +369,30 @@ class EmuSession(object):
     opens it beside the window (the fallback) instead of in the tab."""
 
     def __init__(self, win, host, popen, title_re=None, embed=True, clock=time.monotonic,
-                 on_change=None, window_wait=WINDOW_WAIT_S, aspect=None):
+                 on_change=None, window_wait=WINDOW_WAIT_S, aspect=None, natural=False, strays=None,
+                 sizer=None, keep_frame=False):
         self.win, self.host, self.popen = win, host, popen
         self.aspect = aspect  # The window's width / height in the frame (None: fill the frame)
+        self.natural = natural  # True: the window keeps its own size, centred (TiEmu's skin)
+        self.size = None        # Its own size (natural), from before it was taken in
+        # sizer(w, h) -> (cw, ch): the size it gets in a w x h frame (TiEmu: its zoom), centred;
+        # the window follows a resized tab (a program that rescales itself when resized)
+        self.sizer = sizer
+        # keep_frame (Qt: CEmu): Qt keeps taking the caption and borders the window had off its
+        # client area after they're gone (its cached frame margins), so its content came out
+        # clipped and off-centre in the tab (the 1.0.3 bench report: the screen wider than the
+        # keypad, a grey box behind). The window is made that much bigger at the same place;
+        # the frame clips the extra.
+        self.keep_frame = keep_frame
+        self.margins = (0, 0)
+        # strays: the titles of the process's own extra windows that must not stay on the
+        # desktop while it's in the tab (CEmu's floating docks): poll() hides them for SWEEP_S
+        # after the window is taken in. Hidden, not closed: CEmu's docks without UI edit mode
+        # aren't closable (WM_CLOSE leaves them up: tried 2026-11-28), and closing one re-floats it.
+        self.strays = set(strays or ())
+        self.sweep_until = 0.0
+        self.hidden_strays = []
+        self.moves = 0          # How many times fit() moved it (a window that fights its size shows here)
         self.title_re, self.want_embed = title_re, embed
         self.clock = clock
         self.on_change = on_change or (lambda state, why: None)
@@ -369,10 +480,23 @@ class EmuSession(object):
             elif self.clock() - self.t_keep > KEEP_EVERY_S:
                 self.t_keep = self.clock()
                 self.fit(force=False)
+                if self.strays and self.clock() < self.sweep_until:
+                    self.hide_strays()
         elif self.state == OWN and self.hwnd and not self.win.alive(self.hwnd):
             hwnd = pick_window(self.win.windows_of(self.proc.pid), self.title_re)
             self.hwnd = hwnd
         return self.state
+
+    def hide_strays(self):
+        """Hides the process's visible windows titled like a stray (never its main window, a
+        message box or anything else). Returns how many."""
+        n = 0
+        for w in self.win.windows_of(self.proc.pid):
+            if w["hwnd"] != self.hwnd and w.get("visible") and w.get("title") in self.strays:
+                self.win.show(w["hwnd"], 0)  # SW_HIDE
+                self.hidden_strays.append(w["title"])
+                n += 1
+        return n
 
     def _ours(self):
         h = self.host()
@@ -393,30 +517,57 @@ class EmuSession(object):
         if not style & WS_CHILD:
             x0, y0, x1, y1 = self.win.rect(self.hwnd)
             self.saved = (style, ex, (x0, y0, x1 - x0, y1 - y0))
+            if self.natural:
+                self.size = self.win.client_size(self.hwnd)
+            if self.keep_frame:
+                cw, ch = self.win.client_size(self.hwnd)
+                self.margins = (max(0, x1 - x0 - cw), max(0, y1 - y0 - ch))
         self.win.set_styles(self.hwnd, child_style(style), child_exstyle(ex))
         ok = self.win.set_parent(self.hwnd, parent)
         if not ok or self.win.parent(self.hwnd) != parent:
             self._restore_top()
             self._set(OWN, "Windows didn't let CalcSuite put it in the tab: it's beside the window")
             return False
-        self.win.move(self.hwnd, *fit_rect(w, hgt, self.aspect))
+        self.win.move(self.hwnd, *self.want(w, hgt))
         self.win.redraw(parent)
         self.win.show(self.hwnd)
+        self.sweep_until = self.clock() + SWEEP_S
+        if self.strays:
+            self.hide_strays()
         self._set(EMBEDDED, "")
         return True
 
     def fit(self, force=True):
-        """The embedded window fills the frame (on <Configure>; poll() calls it with
-        force=False, which moves it only when it isn't where it belongs)"""
+        """force (the tab really changed size): the window gets the size and place want()
+        gives. Otherwise (poll(), every KEEP_EVERY_S) it's only put back in the middle at the
+        size it has: an emulator that settles at its own size (TiEmu's skin: its height follows
+        its width, GTK rounds) is never resized again, so the two never fight (a resize loop
+        made the 1.0.3-era TiEmu tab flicker)."""
         if self.state != EMBEDDED or not self.hwnd:
             return
         h = self.host()
         if not h:
             return
-        want = fit_rect(h[1], h[2], self.aspect)
-        if force or tuple(self.win.child_rect(self.hwnd)) != want:
-            self.win.move(self.hwnd, *want)
-            self.win.redraw(h[0])  # The frame around it repaints (no trails of the old place)
+        have = tuple(self.win.child_rect(self.hwnd))
+        if force or len(have) != 4:
+            want = self.want(h[1], h[2])
+            if len(have) == 4 and all(abs(a - b) <= 2 for a, b in zip(have, want)):
+                return
+        else:
+            cw, ch = have[2], have[3]
+            seen_w, seen_h = cw - self.margins[0], ch - self.margins[1]  # What shows of it
+            want = ((max(1, h[1]) - seen_w) // 2, (max(1, h[2]) - seen_h) // 2, cw, ch)
+            if abs(have[0] - want[0]) <= 2 and abs(have[1] - want[1]) <= 2:
+                return
+        self.moves += 1
+        self.win.move(self.hwnd, *want)
+        self.win.redraw(h[0])  # The frame around it repaints (no trails of the old place)
+
+    def want(self, w, h):
+        """Where the window goes in a w x h frame (centred both ways)"""
+        size = self.sizer(w, h) if self.sizer else self.size
+        x, y, cw, ch = fit_rect(w, h, self.aspect, size)
+        return x, y, cw + self.margins[0], ch + self.margins[1]
 
     def _restore_top(self, near=None, show=True):
         style, ex, rect = self.saved if self.saved else (None, None, None)

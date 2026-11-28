@@ -33,6 +33,38 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 
 ### Changed
 
+- **PC copies: the emulators come with CalcSuite.** CEmu 2.0 and TiEmu 3.03 (with the GTK+ 2
+  runtime TiEmu needs) are in the release zip (`_internal\emulators`), their makers' own builds,
+  pinned by SHA-256 in `tools/emulator_files.py` and fetched by the release workflow: nothing to
+  download or install. Run from the source, the PC copy says what it would download, from where
+  and how big, and does it only when you press Download.
+- **TiEmu works.** 1.0.3 relied on TiEmu's installer, which needs a GTK+ 2 runtime installed for
+  all programs; without it TiEmu ended at once (0xC0000135, a DLL not found). It now runs from
+  its own files with the GTK runtime beside it, for its process only (its settings and images in
+  `CalcSuite files\cache\emulators\TiEmu-run`), starts straight into your ROM, and takes keys.
+- **The PC copy tabs show the screen alone, big and sharp** (a whole zoom: CEmu 100/200/300 %,
+  TiEmu 2x-8x), centred, with no flicker: a window that settles at its own size isn't resized
+  again. The emulators' own skins are an option (CEmu's panels, Show the calculator skin).
+- **Keypad, a new side panel section** on every tab (the real TI-84 Plus CE, TI-89 Titanium and
+  TI-Nspire CX II, and both PC copies): CalcSuite's own drawing of the keys with their 2nd /
+  alpha / ◆ labels; click a key to press it; sticky modifiers lit; the PC key for each under it.
+- **PC copy, a new side panel section** (84 and 89): the latest ROM, Make a PC copy, Open my PC
+  copy, Test in PC copy, the emulator's state. **PC copies** beside Write a program (and on All
+  screens with nothing plugged in) opens any saved copy without a calculator, imports a ROM file
+  (checked first) and shows the ROMs folder.
+
+### Fixed
+
+- **CEmu's own windows popped out** (Variables, Capture, Settings, Console, State) around the
+  tab: Qt 6 refuses a saved window geometry whose screen width is over 25 % off the screen's,
+  and CEmu then shows every dock. The tab's settings now say screen width 0 (Qt skips the
+  check), are written again at every start, and any dock window that still shows is hidden.
+- **CEmu looked like two mismatched pieces** in its tab: Qt kept taking the old caption and
+  borders off the embedded window, clipping it; the window is now sized to make up for it.
+- **Typing into CEmu (and TiEmu) in the tab**: a click into the emulator now gives it the
+  keyboard (Windows doesn't for another program's window inside ours), and coming back to
+  CalcSuite gives it back.
+
 - **Drag tabs to rearrange them.** Drag a tab left or right (calculators, tools, PC copies, the
   editor; All screens stays first): an orange bar shows where it lands, a plain click still
   just opens it. The order is kept in `CalcSuite files/settings/tab_order.json` for next time.

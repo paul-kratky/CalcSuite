@@ -8,6 +8,11 @@
 # build/version_info.txt comes from tools/release_files.py version-info.)
 import os
 
+# The PC copies' emulators (separate GPL programs and the LGPL GTK runtime TiEmu uses, never
+# imported by CalcSuite): build/emulators from tools/emulator_files.py fetch (the release workflow
+# fetches them, pinned by SHA-256). Without that folder the app downloads them when asked.
+EMULATORS = [('build/emulators', 'emulators')] if os.path.isdir('build/emulators') else []
+
 a = Analysis(
     ['tools/mirror.py'],
     pathex=['tools', 'tools/nspire_cli', 'tools/ti84_cli', 'tools/third_party_py'],
@@ -39,12 +44,13 @@ a = Analysis(
            ('tools/third_party_py/tivars/tokens/8X.xml', 'tivars/tokens'),
            ('tools/third_party_py/tivars/types/json', 'tivars/types/json'),
            ('tools/third_party_py/tivars/types/schema', 'tivars/types/schema'),
-           ('tools/third_party_py/tivars/LICENSE', 'tivars')],
+           ('tools/third_party_py/tivars/LICENSE', 'tivars')] + EMULATORS,
     hiddenimports=['tivars', 'calc_backup', 'calc_doctor', 'ui_panels', 'md_render',
                    'program_library', 'key_strip', 'calc_models', 'ui_theme',
                    'reference', 'pc_copy', 'editor', 'code_check', 'paths', 'tns_writer',
                    'solver_builder', 'solver_ui', 'picture_window', 'picture_load', 'picture_formats',
-                   'data_bridge', 'tool_tabs', 'macros', 'macros_ui'],
+                   'data_bridge', 'tool_tabs', 'macros', 'macros_ui', 'emulator_files', 'keypad_draw',
+                   'pc_copies', 'emu_tabs', 'emu_host', 'emulator_keys'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

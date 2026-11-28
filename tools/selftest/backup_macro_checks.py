@@ -892,8 +892,9 @@ def app_tab_checks():
             app.all.layout()  # (the hidden window gets no <Configure> to run it)
             root.update()
             f += check(not app.mirrors and app.all.empty.winfo_manager() == "place" and
-                       set(app.all.empty_buttons) == {"Program editor", "Solver builder", "Make a picture"},
-                       "no calculator: All screens offers Program editor, Solver builder, Make a picture")
+                       set(app.all.empty_buttons) == {"Program editor", "Solver builder", "Make a picture",
+                                                      "PC copies"},
+                       "no calculator: All screens offers Program editor, Solver builder, Make a picture, PC copies")
             app.write_btn.invoke()
             root.update()
             e = app.editor

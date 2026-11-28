@@ -23,8 +23,8 @@ import reference
 import tool_tabs
 import ui_theme as th
 
-SECTIONS = ("Files", "Keys", "Symbols", "Functions", "Data", "Get programs", "Macros", "Guide",
-            "Calculator info")
+SECTIONS = ("Files", "Keypad", "Keys", "Symbols", "Functions", "Data", "Get programs", "Macros",
+            "PC copy", "Guide", "Calculator info")
 INFO = "Calculator info"  # The Info section's name (its heading; "Info" on the strip)
 # The strip's short labels (the heading and the tooltip give the full name)
 LABELS = {"Get programs": "Programs", INFO: "Info"}
@@ -64,6 +64,13 @@ ICONS = {
     "Guide": [("line", (12, 7, 12, 20)), ("line", (12, 7, 3, 5, 3, 18, 12, 20)),
               ("line", (12, 7, 21, 5, 21, 18, 12, 20))],
     "Calculator info": [("ring", (3, 3, 21, 21)), ("line", (12, 10.5, 12, 17)), ("dot", (10.8, 6.6, 13.2, 9))],
+    # A calculator's keypad: a body with a screen and three rows of keys
+    "Keypad": [("line", (6, 2, 18, 2, 18, 22, 6, 22, 6, 2)), ("line", (8.5, 5, 15.5, 5, 15.5, 9, 8.5, 9, 8.5, 5)),
+               ("dot", (8.3, 12, 10.3, 14)), ("dot", (11, 12, 13, 14)), ("dot", (13.7, 12, 15.7, 14)),
+               ("dot", (8.3, 15.5, 10.3, 17.5)), ("dot", (11, 15.5, 13, 17.5)), ("dot", (13.7, 15.5, 15.7, 17.5))],
+    # A PC copy: a monitor with a little calculator on it
+    "PC copy": [("line", (2, 4, 22, 4, 22, 17, 2, 17, 2, 4)), ("line", (9, 21, 15, 21)), ("line", (12, 17, 12, 21)),
+                ("line", (9.5, 6.5, 14.5, 6.5, 14.5, 14.5, 9.5, 14.5, 9.5, 6.5)), ("line", (10.8, 9, 13.2, 9))],
 }
 
 
@@ -300,7 +307,7 @@ class SidePanel(object):
             cls = {"Files": FilesSection, "Keys": KeysSection, "Symbols": SymbolsSection,
                    "Functions": FunctionsSection, "Guide": GuideSection, "Get programs": ProgramsSection,
                    INFO: InfoSection, "Data": _data_section,
-                   "Macros": macros_ui.MacrosSection}[name]
+                   "Macros": macros_ui.MacrosSection, "Keypad": KeypadSection, "PC copy": _pc_copy_section}[name]
             self.sections[name] = cls(self, self.body)
         self.sections[name].frame.pack(fill="both", expand=True)
         self.current = name
@@ -400,6 +407,86 @@ def bind_wheel(widget, inner):
     widget.bind("<MouseWheel>", inner._wheel)
     for c in widget.winfo_children():
         bind_wheel(c, inner)
+
+
+def _pc_copy_section(panel, parent):
+    """PC copy: the calculator's ROM and its emulator (pc_copies.py)"""
+    import pc_copies
+    return pc_copies.PcCopySection(panel, parent)
+
+
+def pc_hint(calc, name):
+    """The PC key that presses a calculator key on a real calculator's tab (its Keys table:
+    F5 for GRAPH; a character key is itself), or """""
+    if not name:
+        return ""
+    best = None
+    for keysym, names in calc.tk_keys.items():
+        if list(names) == [name] if isinstance(names, (list, tuple)) else names == name:
+            lab = calc_models_label(keysym)
+            if best is None or len(lab) < len(best):
+                best = lab
+    if best is None:
+        for keysym, names in calc.shift_keys.items():
+            if list(names) == [name]:
+                best = keysym.replace("Escape", "Esc")
+    if best is None and len(name) == 1 and name.isprintable():
+        best = name.upper() if name.isalpha() else name
+    return best or ""
+
+
+def calc_models_label(keysym):
+    import calc_models
+    return calc_models.pc_label(keysym)
+
+
+class KeypadSection(object):
+    """Keypad: the calculator's own keys drawn (keypad_draw.py), every one clickable, the PC key
+    that does the same under each. On a calculator's tab a click goes where the Keys panel's
+    keys go (Mirror.press; 2nd, alpha, diamond, ctrl, shift stay on for the next key through
+    Mirror.arm, lit here); on a PC copy's tab (emu_tabs: panel.tab) to the emulator."""
+
+    def __init__(self, panel, parent):
+        import keypad_draw as kd
+        self.frame = tk.Frame(parent, bg=th.PANEL)
+        outer, inner = scrolled(self.frame)
+        outer.pack(fill="both", expand=True)
+        tab = getattr(panel, "tab", None)
+        if tab is not None:  # A PC copy: CEmu or TiEmu
+            model = tab.slug
+            th.hint(inner, "Click a key: %s presses it. Under each key, small: the PC key that does the same "
+                    "once you've clicked into %s. 2nd / alpha%s stay lit until the next key." % (
+                        tab.name, tab.name, " / ◆" if model == "ti89" else ""), bg=th.PANEL).pack(fill="x", pady=(0, 6))
+            self.pad = kd.Keypad(inner, model, tab.press_calc_key, hint=lambda k: k["emu_label"],
+                                 usable=lambda k: bool(k["emu"]), local=True, bg=th.PANEL)
+        else:  # The real calculator
+            m = panel.m
+            calc = m.calc
+            mods = set(mod for _l, mod in calc.PAD_MODS)
+
+            def usable(k):
+                if k["mod"]:
+                    return k["mod"] in mods
+                return bool(k["name"]) and calc.code_for(k["name"]) is not None
+
+            def press(k):
+                if k["mod"]:
+                    if hasattr(m, "arm"):
+                        m.arm(k["mod"])
+                elif hasattr(m, "press"):
+                    m.press([k["name"]], what=None if getattr(m, "armed", None) else
+                            "click → " + calc.calc_label(k["name"]))
+            th.hint(inner, "Click a key to press it on the %s. Under each key, small: the PC key that does the "
+                    "same. %s stay on for the next key (lit)." % (
+                        calc.title, " / ".join(l for l, _m in calc.PAD_MODS) or "Modifiers"),
+                    bg=th.PANEL).pack(fill="x", pady=(0, 6))
+            self.pad = kd.Keypad(inner, calc.slug, press, hint=lambda k: pc_hint(calc, k["name"]),
+                                 usable=usable, local=False, bg=th.PANEL)
+            if hasattr(m, "armed_listeners"):
+                m.armed_listeners.append(lambda mod: self.pad.set_lit({mod} if mod else set()))
+            self.pad.lit = {getattr(m, "armed", None)} - {None}
+        self.pad.canvas.pack(fill="x")
+        bind_wheel(inner, inner)
 
 
 def _data_section(panel, parent):
@@ -2337,6 +2424,7 @@ class InfoSection(object):
 
     # ---- PC copy (tools/pc_copy.py; docs/dev/PC_COPY_API.md) ----
     def build_pc_copy(self):
+        """A short pointer: the PC copy has its own section on the strip (pc_copies.py)"""
         for c in self.pcc.winfo_children():
             c.destroy()
         slug = self.m.calc.slug
@@ -2345,21 +2433,11 @@ class InfoSection(object):
                      "handheld, which CalcSuite doesn't install.", bg=th.PANEL, fg=th.DIM,
                      anchor="w", justify="left", wraplength=400).pack(fill="x")
             return
-        tk.Label(self.pcc, text="A copy of this calculator that runs on the PC, in %s, made from "
-                 "its own ROM." % PC_COPY[slug]["emulator"], bg=th.PANEL, fg=th.FG, anchor="w",
-                 justify="left", wraplength=400).pack(fill="x")
-        row = tk.Frame(self.pcc, bg=th.PANEL)
-        row.pack(fill="x", pady=(6, 0))
-        th.button(row, "Make a PC copy...", lambda: self.pc_copy("make")).pack(side="left")
         roms = existing_roms(slug)
-        if roms:
-            th.button(row, "Open my PC copy", lambda: self.pc_copy("open")).pack(side="left", padx=(6, 0))
-            tk.Label(self.pcc, text="Latest: %s" % rom_line(roms[0]), bg=th.PANEL, fg=th.DIM,
-                     anchor="w", justify="left", wraplength=400).pack(fill="x", pady=(4, 0))
-        a = tk.Label(self.pcc, text="The PC copies guide (CEmu's keys, sending files, TiEmu)", bg=th.PANEL,
-                     fg=th.MINT, cursor="hand2", anchor="w", font=(th.FONT, 9, "underline"))
-        a.pack(fill="x", pady=(6, 0))
-        a.bind("<Button-1>", lambda e: open_bundled_pdf(EMULATOR_GUIDE_PDF, self.pcc))
+        tk.Label(self.pcc, text="This calculator on the PC, in %s: the PC copy section on the strip%s." % (
+            PC_COPY[slug]["emulator"], " (latest: %s)" % rom_line(roms[0]) if roms else ""),
+            bg=th.PANEL, fg=th.FG, anchor="w", justify="left", wraplength=400).pack(fill="x")
+        th.button(self.pcc, "PC copy...", lambda: self.panel.show("PC copy")).pack(anchor="w", pady=(6, 0))
         bind_wheel(self.pcc, self.inner)
 
     def pc_copy(self, mode):
@@ -2973,22 +3051,21 @@ class PcCopyDialog(object):
             self.text(b, "CEmu (GPL-3.0, from its makers on GitHub) runs the copy in a tab of the main "
                       "window, \"TI-84 Plus CE (PC copy)\", and gets your programs and variables from "
                       "the backup.%s" % (
-                          "" if have else " The first time, CalcSuite downloads CEmu 2.0 (about "
-                          "19 MB) and checks it against its SHA-256."), fg=th.DIM, pady=(10, 6))
+                          " It comes with CalcSuite." if have else " CEmu 2.0 (about 19 MB, checked against "
+                          "its SHA-256) is downloaded into CalcSuite's folder first; nothing is installed."),
+                      fg=th.DIM, pady=(10, 6))
             first = ("Open in CEmu", self.open_cemu)
         elif pc.tiemu_path():
-            self.text(b, "TiEmu is installed: it opens the copy in a tab of the main window, \"TI-89 "
-                      "Titanium (PC copy)\". Your programs aren't sent for you (TiEmu takes one file at "
+            self.text(b, "TiEmu (GPL-2.0, comes with CalcSuite) opens the copy in a tab of the main window, "
+                      "\"TI-89 Titanium (PC copy)\". Your programs aren't sent for you (TiEmu takes one file at "
                       "a time: right-click it, Send file to TiEmu; the backup is in CalcSuite "
-                      "files\\backups).", fg=th.DIM, pady=(10, 6))
+                      "files\backups).", fg=th.DIM, pady=(10, 6))
             first = ("Open in TiEmu", self.open_tiemu)
         else:
-            self.text(b, "TiEmu, the TI-89 emulator, was last released in 2010 (3.03), and its "
-                      "Windows installer is that old, unsigned setup.exe, so CalcSuite doesn't run it "
-                      "for you. CalcSuite can download it (3 MB from SourceForge, checked against "
-                      "its checksums) and show it to you; you run it, then come back to Open my "
-                      "PC copy.", fg=th.DIM, pady=(10, 6))
-            first = ("Download TiEmu's installer", self.get_tiemu)
+            self.text(b, "TiEmu 3.03 (GPL-2.0, from its SourceForge project) and the GTK+ 2 runtime it needs "
+                      "(from GNOME), about 25 MB, are downloaded into CalcSuite's folder first, checked against "
+                      "their SHA-256; nothing is installed on Windows.", fg=th.DIM, pady=(10, 6))
+            first = ("Download TiEmu", self.get_tiemu)
         if self.embedded and self.on_made is not None:  # In its tab: the tab runs the emulator
             first = ("Open the PC copy here", lambda: self.on_made(rom, backup, False))
         tk.Label(b, textvariable=self.status, bg=th.BG, fg=th.ACCENT, anchor="w", justify="left",
@@ -3072,7 +3149,7 @@ class PcCopyDialog(object):
                 return "TiEmu is opening the copy."
             show_in_folder(emu["path"])
             return emu.get("todo") or "Run %s yourself to install TiEmu." % emu["path"]
-        self.status.set("Downloading TiEmu's installer...")
+        self.status.set("Downloading TiEmu...")
         self.emu_work(go)
 
     def restore(self, folder):

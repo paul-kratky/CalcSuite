@@ -78,7 +78,8 @@ README = """CalcSuite %(v)s
 
 Everything CalcSuite saves stays in this folder, in "CalcSuite files": screenshots, recordings
 and GIFs, the programs you write, build and send, backups, ROMs for the PC copy, programs you
-download, and what CalcSuite downloads for itself (ffmpeg, the emulators) in its "cache".
+download, what the PC copies' emulators save (CEmu and TiEmu come with CalcSuite, in _internal) and
+what CalcSuite downloads for itself (ffmpeg) in its "cache".
 Moving the folder moves all of it; deleting the folder removes CalcSuite.
 (The USB driver stays with Windows: Calculator info > Restore TI's driver gives TI's software its driver back.)
 
@@ -110,6 +111,28 @@ The link tools, each its own program in _internal\\bin\\, with their source:
 - tivars (TI-Toolkit, MIT): _internal\\tivars\\LICENSE.
 - The PC copy's ROM dumpers (GPL, sent to the calculator as files): _internal\\rom_dumpers\\.
 - Python and the other parts PyInstaller bundles: their licences are in _internal\\.
+
+The PC copies' emulators, separate programs in _internal\\emulators\\ that CalcSuite starts (it
+never links or imports them), each the official release, unchanged (emulators.json lists the
+downloads they came from and their SHA-256):
+- CEmu 2.0 (CEmu\\CEmu.exe): GPL-3.0, CE-Programming. GPL-3.0.txt. Its source, the exact
+  release: https://github.com/CE-Programming/CEmu/archive/refs/tags/v2.0.tar.gz
+- TiEmu 3.03 (TiEmu\\): GPL-2.0-or-later, the TiLP project; with TiLP's libticables2,
+  libticalcs2, libtifiles2 and libticonv (GPL-2.0-or-later), SDL 1.2 (LGPL-2.1) and
+  libusb-win32's libusb0.dll (LGPL), all from TiEmu's own Windows release
+  (tiemu-3.03-win32-nogdb.zip; its installer unpacked, not run). TiEmu-GPL-2.0.txt (TiEmu's
+  License.txt) and TiEmu\\Licenses.txt. Sources: TiEmu 3.03
+  https://sourceforge.net/projects/gtktiemu/files/tiemu-linux/TIEmu%%203.03/tiemu-3.03-nogdb.tar.gz/download ;
+  the TiLP libraries of that time https://sourceforge.net/projects/tilp/files/ (tilp2-linux, 2009)
+  and https://github.com/debrouxl/tilibs ; SDL 1.2 https://www.libsdl.org/release/ ;
+  libusb-win32 https://sourceforge.net/projects/libusb-win32/files/
+- The GTK+ 2.16.6 runtime TiEmu uses (gtk2\\): GNOME's own Windows bundle
+  (gtk+-bundle_2.16.6-20100912_win32.zip) with GNOME's libglade 2.6.4 and libxml2 2.7.7 builds:
+  GTK+, GLib, Pango, ATK, libglade LGPL-2.0-or-later; cairo LGPL-2.1 / MPL-1.1; the others
+  (libpng, zlib, freetype, fontconfig, expat, gettext's intl, libxml2) their own: every one's
+  licence is in gtk2\\share\\doc. Sources: https://download.gnome.org/sources/ (gtk+ 2.16,
+  glib 2.24, pango 1.28, atk 1.30, libglade 2.6, libxml2 2.7) and
+  https://download.gnome.org/binaries/win32/ (each binary's source is beside it there).
 """
 
 
@@ -130,6 +153,7 @@ def package(version, libusb):
         ("LGPL-3.0.txt", os.path.join(KIT, "third_party", "libwdi", "COPYING-LGPL")),
         ("luna_MPL-1.1.txt", os.path.join(KIT, "third_party", "luna", "LICENSE")),
         ("libusb_LGPL-2.1.txt", os.path.join(KIT, "build", "libusb_COPYING.txt")),
+        ("TiEmu-GPL-2.0.txt", os.path.join(KIT, "build", "emulators", "TiEmu", "License.txt")),
     ]
     count = 0
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:

@@ -43,9 +43,42 @@ TITLES = {"ti84": "TI-84 Plus CE", "ti89": "TI-89 Titanium"}
 CEMU_ASPECT = 0.64  # CEmu with just the calculator (screen above keypad): width / height
 CEMU_ID = "CalcSuite"
 CEMU_TITLE = r"^CEmu \| CalcSuite$"
+TIEMU_TITLE = r"^TiEmu \("  # "TiEmu (TI89t)"; its splash screen ("3.03") isn't it
+# CEmu 2.0's docks as their own windows (their titles): with just the calculator in the tab none
+# of them may stay on the desktop (EmuSession closes them, as their own close button does)
+CEMU_DOCK_TITLES = ("Variables", "Capture", "Settings", "Console", "State", "Control", "CPU Status",
+                    "Disassembly", "Memory", "Timers", "OS Variables", "OS Stacks", "Miscellaneous",
+                    "AutoTester", "TI-Basic Debug", "Key History", "Visualizer")
+FOCUS_MS = 50  # How often the tab looks for a click into the emulator (it then gets the keyboard)
+# TiEmu's TI-89 Titanium: its LCD (160 x 100) and its skin ti89t.skn (220 x 492, TiEmu's log).
+# TiEmu rescales itself when its window is resized (calc.c on_drawingarea1_configure_event:
+# the factor is the window's width / the LCD's or the skin's width, drawn nearest-neighbour)
+TIEMU_LCD = (160, 100)
+TIEMU_SKIN = (220, 492)
+
+
+def tiemu_zoom(w, h):
+    """The biggest whole zoom of the 89's LCD that fits a w x h tab (1 at the least): crisp"""
+    return max(1, min(int(w) // TIEMU_LCD[0], int(h) // TIEMU_LCD[1]))
+
+
+def tiemu_size(w, h, skin):
+    """TiEmu's window in a w x h tab: the screen alone at tiemu_zoom (the default), or the
+    skin scaled to fit (its height follows its width, as TiEmu computes it). TiEmu skips its
+    rescale at exactly 1x and 2x (it takes those for its Normal/Large views), so a skin at
+    exactly 220 or 440 pixels is made a pixel narrower."""
+    if not skin:
+        n = tiemu_zoom(w, h)
+        return TIEMU_LCD[0] * n, TIEMU_LCD[1] * n
+    f = min(float(w) / TIEMU_SKIN[0], float(h) / TIEMU_SKIN[1])
+    cw = max(TIEMU_SKIN[0] // 2, int(TIEMU_SKIN[0] * f))
+    if cw in (TIEMU_SKIN[0], 2 * TIEMU_SKIN[0]):
+        cw -= 1
+    return cw, int(float(cw) / TIEMU_SKIN[0] * TIEMU_SKIN[1])
 GUIDE = ("docs", "EMULATORS.md")
 GUIDE_PDF = "CalcSuite - PC copies (CEmu and TiEmu) guide.pdf"
 POLL_MS = 250
+STAGE_BG = "#050506"
 
 
 def key_of(slug):
@@ -158,10 +191,14 @@ def cemu_layout_state(screen=(440, 330), keypad=440):
     return out
 
 
-def cemu_geometry(x=100, y=100, w=520, h=780, screen_width=1920):
+def cemu_geometry(x=100, y=100, w=520, h=780, screen_width=0):
     """Qt's saved window geometry (QWidget::saveGeometry, format 3.0). CEmu uses its saved dock
-    layout only when this one restores too (else it opens every dock), so the minimal layout
-    needs it; where the window is doesn't matter (the tab places it)."""
+    layout only when this one restores too (else it shows every dock: mainwindow.cpp setup()),
+    so the minimal layout needs it; where the window is doesn't matter (the tab places it).
+    screen_width 0: Qt 6's restoreGeometry refuses a saved geometry whose screen width is more
+    than 25 % off the screen's now (1920 here and a 3440-pixel screen: refused, and CEmu opened
+    Variables, Capture, Settings, Console and State as windows of their own: the 1.0.3 bench
+    report); with 0 Qt skips that check."""
     rect = struct.pack(">iiii", x, y, x + w - 1, y + h - 1)
     return (struct.pack(">IHH", 0x01D9D0CB, 3, 0) + rect + rect + struct.pack(">iBBi", 0, 0, 0, screen_width)
             + rect)
@@ -199,15 +236,36 @@ def cemu_settings_text(folder, rom, version="v2.0", panels=False):
     return ini_set("", changes)
 
 
-def cemu_layout_changes(panels):
+def cemu_screen_state(w, h):
+    """Qt's saved window state for CEmu's screen alone (the PC copy tab draws the keypad
+    itself, keypad_draw.py): the screen dock w x h, every other dock (its own keypad too)
+    hidden and floating"""
+    items = [b"\xfb" + _qstring("screenDock") + b"\x01" + struct.pack(">iiii", 0, h, 120, QT_MAX)]
+    for name in CEMU_DOCKS[1:]:
+        items.append(b"\xfb" + _qstring(name) + b"\x02" + struct.pack(">iiii", 120, 120, 480, 360))
+    out = struct.pack(">ii", 0xFF, 0) + b"\xfd" + struct.pack(">i", 1) + struct.pack(">iii", 0, w, h)
+    out += b"\xfc\x02" + struct.pack(">i", len(items)) + b"".join(items)
+    out += struct.pack(">ii", 0, h) + struct.pack(">iiii", 4, 4, 1, 2) + b"\xfc" + struct.pack(">i", 0)
+    return out
+
+
+def cemu_layout_changes(panels, scale=100):
     """The settings that make the layout (Window/menubar and Window/statusbar *hide* them when
-    true; ui_edit_mode shows the docks' title bars)"""
+    true; ui_edit_mode shows the docks' title bars). panels False: CEmu's screen alone, without
+    its skin, at scale % (320 x 240 at 100), the window just that size."""
     if panels:
         return {"General/ui_edit_mode": "true", "Window/menubar": "false", "Window/statusbar": "false",
-                "Window/state": None, "Window/geometry": None, "Window/position": None}
+                "Window/state": None, "Window/geometry": None, "Window/position": None, "Screen/skin": "true"}
+    w, h = cemu_lcd_size(scale)
     return {"General/ui_edit_mode": "false", "Window/menubar": "true", "Window/statusbar": "true",
-            "Window/state": qt_bytearray(cemu_layout_state()), "Window/geometry": qt_bytearray(cemu_geometry()),
-            "Window/position": "@Point(100 100)"}
+            "Window/state": qt_bytearray(cemu_screen_state(w, h)),
+            "Window/geometry": qt_bytearray(cemu_geometry(w=w, h=h)),
+            "Window/position": "@Point(100 100)", "Screen/skin": "false", "Screen/scale": str(int(scale))}
+
+
+def cemu_lcd_size(scale):
+    """CEmu's screen at Screen/scale % (its LCD is 320 x 240)"""
+    return 320 * int(scale) // 100, 240 * int(scale) // 100
 
 
 def cemu_settings_folder():
@@ -228,7 +286,9 @@ def cemu_version():
 
 # The calculator's size in CEmu 2.0 (screen with its skin above the keypad) at a Screen/scale:
 # 100 and 75 measured (2026-11-28: about 456 x 690 and 368 x 590), 125 and 50 estimated
-CEMU_SIZES = ((125, 570, 860), (100, 460, 700), (75, 370, 600), (50, 290, 500))
+# 125 is left out: CEmu's screen is crisp at 100 % (320 x 240 pixels as they are); 125 % is
+# smoothed. Smaller tabs get 75 or 50 (smaller than the calculator's own pixels can't be crisp).
+CEMU_SIZES = ((100, 460, 700), (75, 370, 600), (50, 290, 500))
 
 
 def cemu_scale_for(w, h):
@@ -255,14 +315,16 @@ def prepare_cemu_settings(rom, folder=None, panels=None, scale=None):
             text = None  # Made by an older CalcSuite (from the user's own CEmu settings): made again
     if text is None:
         text = cemu_settings_text(folder, rom, cemu_version(), bool(panels))
+        if not panels:
+            text = ini_set(text, cemu_layout_changes(False, scale or 100))
     else:
         changes = {"General/rom_path": rom.replace("\\", "/"), "Recent/save_paths": "false",
                    "Recent/paths": None, "Recent/selected": None,
                    "General/image_path": folder.replace("\\", "/") + "/cemu_image.ce"}
         if panels is not None:
-            changes.update(cemu_layout_changes(panels))
+            changes.update(cemu_layout_changes(panels, scale or 100))
         text = ini_set(text, changes)
-    if scale:  # The screen's size, so the calculator fits the tab (scale: cemu_scale_for)
+    if scale:  # The screen's size, so the calculator fits the tab (keypad_draw.layout's zoom)
         text = ini_set(text, {"Screen/scale": str(int(scale))})
     with open(ini + ".part", "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
@@ -307,6 +369,29 @@ def start_fresh(state, rom, image_exists):
     """Boot the ROM afresh (with the backup's files) or carry on from CEmu's saved state: afresh
     the first time, after a new ROM, or when there is no saved state"""
     return not image_exists or not state or state.get("rom") != os.path.normcase(os.path.abspath(rom))
+
+
+def tiemu_view_file():
+    import emulator_files
+    return os.path.join(emulator_files.cache_root(), "TiEmu-run", "calcsuite_view.json")
+
+
+def tiemu_view():
+    """The TiEmu tab's view: {"skin": bool} (screen alone by default)"""
+    try:
+        with open(tiemu_view_file(), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_tiemu_view(view):
+    try:
+        os.makedirs(os.path.dirname(tiemu_view_file()), exist_ok=True)
+        with open(tiemu_view_file(), "w", encoding="utf-8") as fh:
+            json.dump(view, fh)
+    except OSError:
+        log_error("saving the TiEmu tab's view")
 
 
 def cemu_env(dpi):
@@ -360,24 +445,43 @@ class EmuTab(object):
         self.panels_var = tk.BooleanVar(master=self.frame, value=bool(load_state().get("panels")))
         if slug == "ti84":
             th.check(bar, "CEmu's panels", self.panels_var, self.toggle_panels).pack(side="right")
+        # TiEmu: the screen alone (the default: big and crisp) or the calculator's skin around it
+        self.skin_var = tk.BooleanVar(master=self.frame, value=bool(tiemu_view().get("skin")))
+        self.tiemu_zoom = None  # The zoom TiEmu started with
+        if slug == "ti89":
+            th.check(bar, "Show the calculator skin", self.skin_var, self.toggle_skin).pack(side="right")
         tk.Label(self.frame, textvariable=self.status, bg=th.BG, fg=th.DIM, anchor="w", justify="left",
                  wraplength=900).pack(fill="x", padx=14, pady=(6, 0))
         body = tk.Frame(self.frame, bg=th.BG)
         body.pack(fill="both", expand=True)
         self.panel = EmuPanel(body, self)
         self.panel.frame.pack(side="right", fill="y", pady=(10, 0))
+        # The stage: the emulator's screen alone, big (a whole zoom: crisp) and centred in a thin
+        # bezel; the keypad is the side panel's Keypad section. CEmu's panels / TiEmu's own skin:
+        # the emulator's whole window, scaled to fit.
+        self.stage = tk.Frame(body, bg=STAGE_BG, highlightthickness=0, bd=0)
+        self.stage.pack(side="left", fill="both", expand=True, padx=(14, 8), pady=(10, 10))
+        self.canvas = tk.Canvas(self.stage, bg=STAGE_BG, highlightthickness=0, bd=0)
+        self.canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self.lay = None   # (zoom, (x, y, w, h)) of the screen, when it's ours
         # The emulator's window goes into this frame (its own Windows window: winfo_id)
-        self.host = tk.Frame(body, bg="#050506", highlightthickness=0, bd=0)
-        self.host.pack(side="left", fill="both", expand=True, padx=(14, 8), pady=(10, 10))
-        self.host.bind("<Configure>", self.host_resized)
+        self.host = tk.Frame(self.stage, bg=STAGE_BG, highlightthickness=0, bd=0)
+        self.host.place(x=0, y=0, relwidth=1, relheight=1)
+        self.stage.bind("<Configure>", self.host_resized)
         self.scale = None  # CEmu's screen scale this run (None: CEmu's panels, or not running)
-        self.note = tk.Frame(self.host, bg="#050506")  # What's here when the window isn't
+        self.note = tk.Frame(self.stage, bg=STAGE_BG)  # What's here when the window isn't
         self.session = None
         try:
             self.win = eh.Win32()
         except (AttributeError, OSError):
             self.win = None
+        self.restart_tiemu = False   # Show the calculator skin was changed: TiEmu starts again once closed
+        self.host_size = None        # The tab's size the window was last fitted to
+        self.fit_job = None
+        self.emu_had_focus = False   # The emulator had the keyboard when CalcSuite was last in front
+        self.was_front = False
         self.frame.after(POLL_MS, self.loop)
+        self.frame.after(FOCUS_MS, self.focus_watch)
         self.frame.bind("<Destroy>", self.destroyed, add="+")
 
     # ---- plumbing ----
@@ -407,17 +511,71 @@ class EmuTab(object):
             return None
 
     def host_resized(self, ev):
-        """The tab changed size: the window follows; CEmu's screen keeps the size it started
-        with, so when another one would fit better the status says how to get it"""
+        """The tab changed size: the window follows, centred (TiEmu rescales itself to it; it
+        can't go to exactly 1x or 2x once it runs at another zoom, then the status says to open
+        it again); CEmu's screen keeps the size it started with, so when another one would fit
+        better the status says how to get it"""
+        size = (ev.width, ev.height)
+        if size == self.host_size:
+            return  # Not a new size (Tk sends <Configure> for moves and mapping too)
+        self.host_size = size
+        if self.fit_job is not None:
+            self.frame.after_cancel(self.fit_job)
+        # Once, when the dragging stops (a window resized on every pixel flickers)
+        self.fit_job = self.frame.after(120, lambda: self.resized(ev))
+
+    def ours(self):
+        """CalcSuite draws the calculator (the default): not CEmu's panels, not TiEmu's own skin"""
+        return not (self.panels_var.get() if self.slug == "ti84" else self.skin_var.get())
+
+    def place_view(self):
+        """The emulator's frame: the screen alone at the biggest whole zoom (keypad_draw.
+        screen_fit), centred in a bezel; or the whole stage (CEmu's panels, TiEmu's own skin).
+        CEmu's screen keeps the scale it started with (it doesn't rescale while it runs); TiEmu
+        rescales itself, except to exactly 1x or 2x (its Normal / Large views)."""
+        import keypad_draw
+        try:
+            w, h = self.stage.winfo_width(), self.stage.winfo_height()
+        except tk.TclError:
+            return
+        if w <= 1:
+            return
+        c = self.canvas
+        c.delete("all")
+        if not self.ours():
+            self.lay = None
+            self.host.place_configure(x=0, y=0, width=0, height=0, relwidth=1, relheight=1)
+            return
+        s = self.session
+        running = s is not None and s.running()
+        free = keypad_draw.screen_fit(self.slug, w, h)[0]
+        fixed = None
+        if running and self.slug == "ti84" and self.scale:
+            fixed = self.scale
+        elif running and self.slug == "ti89" and self.tiemu_zoom and free <= 2 and free != self.tiemu_zoom:
+            fixed = self.tiemu_zoom
+        zoom, (x, y, lw, lh) = keypad_draw.screen_fit(self.slug, w, h, zoom=fixed)
+        self.lay = (zoom, (x, y, lw, lh))
+        if fixed is not None and free != fixed:
+            self.status.set("%s's screen is sized for a %s tab: Close %s, then Open again, and it fits this "
+                            "one." % (self.name, "bigger" if free < fixed else "smaller", self.name))
+        elif self.slug == "ti89" and running:
+            self.tiemu_zoom = zoom
+        self.host.place_configure(x=x, y=y, width=lw, height=lh, relwidth=0, relheight=0)
+        if running:
+            b = max(6, lw // 40)
+            keypad_draw.rounded(c, x - b, y - b, x + lw + b, y + lh + b, b + 4, "#1b1c1f", STAGE_BG, ("bezel",))
+
+    def resized(self, ev):
+        self.fit_job = None
+        if self.gone:
+            return
+        self.place_view()
         s = self.session
         if s is None:
             return
+        self.stage.update_idletasks()
         s.fit()
-        if self.scale and s.state == eh.EMBEDDED:
-            want = cemu_scale_for(ev.width, ev.height)
-            if want != self.scale:
-                self.status.set("The calculator is sized for a %s tab: Close CEmu, then Open again, and it "
-                                "fits this one." % ("bigger" if want < self.scale else "smaller"))
 
     def loop(self):
         if self.gone:
@@ -450,29 +608,36 @@ class EmuTab(object):
         if self.slug == "ti84":
             exe = pc_copy.cemu_path()
             if not exe:
-                self.message("Getting CEmu ready (the first time: about 19 MB from CEmu's GitHub "
-                             "release, checked against its SHA-256)...", [])
-                self.work(lambda: pc_copy.get_emulator("84", self.dl_report), lambda emu: self.start(fresh))
+                self.need_emulator()
                 return
             self._start_cemu(exe, fresh)
         else:
-            exe = pc_copy.tiemu_path()
-            if not exe:
-                self.missing_tiemu()
+            if not pc_copy.tiemu_path():
+                self.need_emulator()
                 return
-            cmd = pc_copy.emulator_command("89", self.rom, emulator=exe)
-            self._launch(cmd, None, None, "TiEmu is starting (the first time it turns the ROM into its own "
-                         "image: give it a moment)...")
+            import emulator_files
+            rom, skin = self.rom, bool(self.skin_var.get())
+            self.stage.update_idletasks()
+            self.place_view()
+            zoom = self.lay[0] if self.lay and not skin else 1
+            self.tiemu_zoom = zoom if not skin else None
+            self.message("TiEmu is getting ready (the first time it turns your ROM into its own image)...", [])
+            self.work(lambda: emulator_files.tiemu_prepare(rom, skin=skin, zoom=zoom), self._start_tiemu)
 
     def _start_cemu(self, exe, fresh):
         import pc_copy
         folder = cemu_settings_folder()
         panels = bool(self.panels_var.get())
-        hi = self.host_info()
-        scale = None if panels or hi is None else cemu_scale_for(hi[1], hi[2])
+        self.stage.update_idletasks()  # Laid out first: the screen's scale comes from the tab's size
+        self.place_view()
+        scale = None if panels or not self.lay else self.lay[0]
         self.scale = scale
+        # Just the calculator: its layout is written again every start (whatever CEmu saved last
+        # time, or another screen's size, can't bring its docks back). CEmu's panels: set once
+        # when turned on; then CEmu keeps the user's own arrangement.
+        layout = False if not panels else self.layout_change
         try:
-            ini = prepare_cemu_settings(self.rom, folder, panels=self.layout_change, scale=scale)
+            ini = prepare_cemu_settings(self.rom, folder, panels=layout, scale=scale)
         except OSError as e:
             log_error("making the tab's CEmu settings")
             self.message("CEmu's settings couldn't be made: %s" % e, [("Try again", self.start)])
@@ -498,11 +663,24 @@ class EmuTab(object):
                 "(about 10 s)..." % len(files)) if fresh and files else \
             "CEmu is starting: it boots your ROM..." if fresh else \
             "CEmu is starting: it carries on where you left it..."
-        self._launch(cmd, env, CEMU_TITLE, what, None if panels else CEMU_ASPECT)
+        self._launch(cmd, env, CEMU_TITLE, what, None, strays=() if panels else CEMU_DOCK_TITLES + ("Keypad",))
 
-    def _launch(self, cmd, env, title_re, what, aspect=None):
+    def _start_tiemu(self, prepared):
+        """TiEmu (its copy in the cache, the ROM's image made, tiemu.ini naming it), centred in
+        the tab at the size tiemu_size() gives (it follows the tab: TiEmu rescales itself)"""
+        cmd, env = prepared
+        if self.gone or (self.session is not None and self.session.running()):
+            return
+        skin = bool(self.skin_var.get())
+        # The screen alone: it fills the bezel's hole (whole zooms of 160 x 100, TiEmu rescales
+        # itself to it); TiEmu's own skin: scaled to fit the stage
+        self._launch(cmd, env, TIEMU_TITLE, "TiEmu is starting with your ROM...",
+                     sizer=(lambda w, h: tiemu_size(w, h, True)) if skin else (lambda w, h: (w, h)))
+
+    def _launch(self, cmd, env, title_re, what, aspect=None, strays=(), sizer=None):
         self.session = eh.EmuSession(self.win, self.host_info, lambda: eh.popen_detached(cmd, env),
-                                     title_re=title_re, on_change=self.changed, aspect=aspect)
+                                     title_re=title_re, on_change=self.changed, aspect=aspect,
+                                     strays=strays, sizer=sizer, keep_frame=self.slug == "ti84")
         self.message(what, [])
         self.session.start()
 
@@ -524,38 +702,29 @@ class EmuTab(object):
                 text = "%s (%d%%)" % (text, 100 * min(done, total) // total)
             self.ui(self.status.set, text)
 
-    def missing_tiemu(self):
-        import pc_copy
-        setup = os.path.join(pc_copy.emulators_folder(), "TiEmu", "setup.exe")
-        have = os.path.isfile(setup)
-        self.message(
-            "TiEmu isn't installed yet.\n\nTiEmu, the TI-89 Titanium emulator, was last released in 2010 "
-            "(3.03). Its Windows installer is that old, unsigned setup.exe, so CalcSuite doesn't run it for "
-            "you: %s\n\nOnce it's installed, press Check again." % (
-                "it's ready in %s. Run it yourself (double-click), keep its folder as it suggests." % setup
-                if have else "Download TiEmu's installer (3 MB from SourceForge, checked against its "
-                "checksums), then run it yourself."),
-            [("Show the installer" if have else "Download TiEmu's installer", self.get_tiemu),
-             ("Check again", self.start)])
+    def need_emulator(self):
+        """The emulator isn't there (a run from the source: the release zip has both): say what
+        would be downloaded, from where and to where, and download it only when asked"""
+        import emulator_files
+        import paths
+        st = emulator_files.status(self.slug)
+        if self.slug == "ti84":
+            what = ("CEmu %s (GPL-3.0, from its makers on GitHub, about %d MB)" % (st["version"], st["download_mb"]))
+        else:
+            what = ("TiEmu %s (GPL-2.0, from its SourceForge project) and the GTK+ 2 runtime it needs "
+                    "(from GNOME), about %d MB in all" % (st["version"], st["download_mb"]))
+        self.message("%s isn't here yet.\n\n%s will be downloaded into CalcSuite's own folder (%s), "
+                     "checked against the SHA-256 pinned in CalcSuite. Nothing is installed on Windows; "
+                     "deleting the folder removes it." % (st["name"], what, paths.shown(st["where"])),
+                     [("Download %s" % st["name"], self.download_emulator)])
         self.set_dot("absent")
 
-    def get_tiemu(self):
+    def download_emulator(self):
         import pc_copy
-        import ui_panels
-
-        def go():
-            emu = pc_copy.get_emulator("89", self.dl_report)
-            if not emu.get("ready"):
-                ui_panels.show_in_folder(emu["path"])
-            return emu
-
-        def then(emu):
-            if emu.get("ready"):
-                self.start()
-            else:
-                self.status.set(emu.get("todo") or "Run %s yourself to install TiEmu." % emu["path"])
-        self.status.set("Getting TiEmu's installer...")
-        self.work(go, then)
+        model = self.spec["model"]
+        self.message("Downloading %s into CalcSuite's folder..." % self.name, [])
+        self.status.set("Downloading %s..." % self.name)
+        self.work(lambda: pc_copy.get_emulator(model, self.dl_report), lambda emu: self.start())
 
     # ---- what the tab shows ----
     def message(self, text, buttons):
@@ -563,9 +732,9 @@ class EmuTab(object):
             return  # The PC copy being made has the tab until it's done
         for c in self.note.winfo_children():
             c.destroy()
-        tk.Label(self.note, text=text, bg="#050506", fg=th.FG, justify="left", anchor="w",
+        tk.Label(self.note, text=text, bg=STAGE_BG, fg=th.FG, justify="left", anchor="w",
                  wraplength=560, font=(th.FONT, 11)).pack(anchor="w")
-        row = tk.Frame(self.note, bg="#050506")
+        row = tk.Frame(self.note, bg=STAGE_BG)
         row.pack(anchor="w", pady=(14, 0))
         for k, (label, cmd) in enumerate(buttons):
             th.button(row, label, cmd).pack(side="left", padx=(0 if k == 0 else 6, 0))
@@ -581,6 +750,7 @@ class EmuTab(object):
         running = state in (eh.STARTING, eh.EMBEDDED, eh.OWN)
         for b in (self.btn_send, self.btn_shot, self.btn_close):
             b.configure(state="normal" if running else "disabled")
+        self.place_view()
         if state == eh.EMBEDDED:
             self.note.place_forget()
             # The message that was there goes: the frame around the window repaints
@@ -607,6 +777,10 @@ class EmuTab(object):
             if self.restart_mode is not None:
                 fresh, self.restart_mode = self.restart_mode, None
                 self.start(fresh=fresh)
+                return
+            if getattr(self, "restart_tiemu", False):
+                self.restart_tiemu = False
+                self.start()
                 return
             buttons = [("Open again", lambda: self.start(fresh=False if self.slug == "ti84" else None))]
             if self.slug == "ti84":
@@ -657,6 +831,58 @@ class EmuTab(object):
     def focus(self):
         if self.session is not None and self.app.current == self.key:
             self.session.focus()
+
+    def press_key(self, vk, hold_ms=120):
+        """The side panel's keypad: one PC key (a virtual-key code) pressed in the emulator's
+        window, held hold_ms like a real press (an emulated keypad is scanned every few ms, so an
+        instant press and release can be missed). False when it isn't running."""
+        s, w = self.session, self.win
+        if w is None or s is None or s.state not in (eh.EMBEDDED, eh.OWN) or not s.hwnd:
+            self.status.set("%s isn't running: open it first." % self.name)
+            return False
+        w.post_key(s.hwnd, vk)
+        self.frame.after(hold_ms, lambda: w.alive(s.hwnd) and w.post_key(s.hwnd, vk, up=True))
+        return True
+
+    def focus_watch(self):
+        """Every FOCUS_MS: a click into the embedded emulator gives it the keyboard. Windows
+        doesn't do that by itself for another program's window inside ours (the click activates
+        CalcSuite's window, and Tk keeps the focus where it was; Qt and GTK don't take it back
+        for a window that isn't top-level), so the keys went to CalcSuite (the 1.0.3 bench
+        report). Coming back to CalcSuite (Alt+Tab, the taskbar) gives the keyboard back to the
+        emulator when it had it."""
+        if self.gone:
+            return
+        try:
+            self._focus_watch()
+        except Exception:
+            log_error("giving %s the keyboard" % self.name)
+        finally:
+            if not self.gone:
+                self.frame.after(FOCUS_MS, self.focus_watch)
+
+    def _focus_watch(self):
+        s, w = self.session, self.win
+        if w is None or s is None or s.state != eh.EMBEDDED or not s.hwnd or self.app.current != self.key:
+            self.was_front = False
+            return
+        try:
+            ours = w.root_of(self.host.winfo_id())
+        except tk.TclError:
+            return
+        front = bool(ours) and w.foreground_root() == ours
+        down, x, y = w.mouse_down()
+        focused = w.focused_in(s.hwnd)
+        if front and not focused:
+            x0, y0, x1, y1 = w.rect(s.hwnd)
+            if down and x0 <= x < x1 and y0 <= y < y1:
+                s.focus()
+            elif not self.was_front and self.emu_had_focus:
+                s.focus()
+            focused = w.focused_in(s.hwnd)
+        if front:
+            self.emu_had_focus = focused
+        self.was_front = front
 
     # ---- the bar ----
     def toggle_pop(self):
@@ -710,6 +936,40 @@ class EmuTab(object):
         else:
             self.start(fresh=True)
 
+    def press_calc_key(self, k):
+        """Our keypad: a click on a calculator key. The emulator gets the PC key its key map
+        turns into that key (keypad_draw's "emu"), held like a real press, then the keyboard (so
+        typing carries on in the emulator)."""
+        s, w = self.session, self.win
+        if not k.get("emu"):
+            return
+        if w is None or s is None or s.state not in (eh.EMBEDDED, eh.OWN) or not s.hwnd:
+            self.status.set("%s isn't running yet." % self.name)
+            return
+        vk, shift = k["emu"]
+        if shift:
+            # CEmu's vars, X,T,θ,n and (-) are shifted characters (< _ ~): typed for real, with
+            # the keyboard on CEmu (CalcSuite is in front: its keypad was just clicked)
+            s.focus()
+            w.send_key(vk, shift=True)
+            self.frame.after(120, lambda: w.send_key(vk, shift=True, up=True))
+        else:
+            self.press_key(vk)
+            s.focus()
+
+    def toggle_skin(self):
+        """Show the calculator skin: TiEmu takes it when it starts, so a running one restarts
+        (with the same ROM; what's on it now isn't kept unless saved with TiEmu's own Save state)"""
+        on = bool(self.skin_var.get())
+        save_tiemu_view({"skin": on})
+        if self.session is not None and self.session.running():
+            self.status.set("TiEmu restarts %s..." % ("with the calculator's skin" if on else "with the screen alone"))
+            self.restart_mode = None
+            self.restart_tiemu = True
+            self.close_emulator()
+        else:
+            self.status.set("TiEmu starts %s next time." % ("with the calculator's skin" if on else "with the screen alone"))
+
     def toggle_panels(self):
         """CEmu's panels: its docks (Variables, Capture, Settings, the debugger...) and menu bar, or
         just the calculator. CEmu takes the layout when it starts: a running one restarts (it
@@ -745,7 +1005,7 @@ class EmuTab(object):
                 return
             self.close_emulator()
         self.note.place_forget()
-        holder = tk.Frame(self.host, bg=th.BG)
+        holder = tk.Frame(self.stage, bg=th.BG)
         holder.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.copy_holder = holder
         self.status.set("Making a PC copy of the %s." % TITLES[self.slug])
@@ -882,7 +1142,7 @@ class EmuTab(object):
 
 # ---- The tab's side panel: Keys, Guide ----
 class EmuPanel(object):
-    SECTIONS = ("Keys", "Guide")
+    SECTIONS = ("Keypad", "Keys", "Guide")
 
     def __init__(self, parent, tab):
         import ui_panels
@@ -892,11 +1152,12 @@ class EmuPanel(object):
         # The same icon strip as a calculator's tab (ui_panels.panel_frame)
         self.frame, self.strip, self.head, self.body = ui_panels.panel_frame(
             parent, self.SECTIONS, self.show, full={"Keys": "Keys: %s's own" % self.tab.name,
+                                                    "Keypad": "Keypad: click the calculator's keys",
                                                     "Guide": "Guide: PC copies"})
         self.buttons = self.strip.items
         self.sections = {}
         self.current = None
-        self.show("Keys")
+        self.show("Keypad")
 
     def show(self, name):
         import ui_panels
@@ -907,11 +1168,14 @@ class EmuPanel(object):
         if name not in self.sections:
             if name == "Keys":
                 self.sections[name] = EmuKeys(self, self.body)
+            elif name == "Keypad":
+                self.sections[name] = ui_panels.KeypadSection(self, self.body)
             else:
                 self.sections[name] = ui_panels.GuideSection(self, self.body)
         self.sections[name].frame.pack(fill="both", expand=True)
         self.current = name
-        self.head.configure(text={"Keys": "%s's keys" % self.tab.name, "Guide": "PC copies guide"}[name])
+        self.head.configure(text={"Keys": "%s's keys" % self.tab.name, "Keypad": "%s's keypad" % TITLES[self.tab.slug],
+                                  "Guide": "PC copies guide"}[name])
         self.strip.select(name)
         if hasattr(self.sections[name], "shown"):
             self.sections[name].shown()
@@ -967,8 +1231,8 @@ class EmuKeys(object):
             ui_panels.heading(inner, "How to use it")
             text("Click into TiEmu, then type: the keys below press the calculator's. Right-click TiEmu's "
                  "window for its menu (send a file, screenshots, save the state).", fg=th.FG)
-            text("From TiEmu's key map file (skins\\ti89.map, unchanged since 2007, so the one TiEmu 3.03 "
-                 "installs); not yet checked on an installed TiEmu.")
+            text("From TiEmu's key map file (skins\\ti89.map, unchanged since 2007, the one TiEmu 3.03 has); "
+                 "tried in CalcSuite's TiEmu (2026-11-28): digits, + × ENTER, HOME.")
             link("TiEmu's ti89.map", ek.TIEMU_SOURCE)
             ui_panels.heading(inner, "PC key: TI-89 key")
             for pc, calc in ek.TIEMU_KEYS:

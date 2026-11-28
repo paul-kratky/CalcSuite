@@ -43,11 +43,10 @@ TI-89 Titanium (any AMS 3.x)
 ROMs are TI's copyrighted code: they're for the owner's own use on their own PC. CalcSuite
 never uploads, downloads or ships one; nothing here sends a ROM anywhere.
 
-The emulators are downloaded only when asked, into %LOCALAPPDATA%\\CalcSuite\\emulators\\:
-CEmu (GPL-3.0) from its GitHub release, checked against a SHA-256 (GitHub's own digest when
-the release has one, else the one pinned below); TiEmu (GPL-2.0) from its SourceForge project:
-the last Windows build (3.03, 2010) is a setup.exe that CalcSuite verifies and leaves for the
-user to run (nothing here runs an installer).
+The emulators (CEmu 2.0, GPL-3.0; TiEmu 3.03, GPL-2.0, with the GTK+ 2 runtime it needs) come
+with the release zip (_internal\\emulators); run from the source they are downloaded into the
+cache when the user asks, pinned and checked: tools/emulator_files.py has both. Nothing is
+installed, and nothing they write leaves CalcSuite files.
 """
 
 import datetime
@@ -62,8 +61,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
-import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -86,18 +83,7 @@ CE_PROT_PRGM = 0x06
 T89_ROM_SIZE = 0x400000
 T89_FOLDER, T89_PRGM, T89_ASM = b"main", b"romdump", 0x21
 
-# CEmu for Windows: the release and its file we take, and the SHA-256 we pinned when we
-# checked it (the v2.0 release's assets have no GitHub digest). Unsigned (no Authenticode).
-CEMU_REPO = "CE-Programming/CEmu"
-CEMU_PINNED = {"tag": "v2.0", "asset": "CEmu-v2.0_win64_Qt6.exe", "size": 19392512,
-               "sha256": "5260f4460c4f0e08d2d8197ecd206d5156bb8f1fa62941eda35ef1034326cfc3"}
-# TiEmu: the official project's last Windows build (SourceForge, 2010-12-12). SourceForge
-# lists its MD5; we pinned its SHA-256 too.
-TIEMU_URL = ("https://downloads.sourceforge.net/project/gtktiemu/tiemu-win32/"
-             "TIEmu%203.03%20%28Win32%20binaries%29/tiemu-3.03-win32-nogdb.zip")
-TIEMU_ZIP = {"name": "tiemu-3.03-win32-nogdb.zip", "size": 3205979,
-             "md5": "114861c784367a710824ac02d86493f5",
-             "sha256": "4ad01be796a33c51a932d798721d5c28258df190a81f15b1bd290368ad11cc79"}
+# The emulators' files, pins and layout: tools/emulator_files.py
 UA = "CalcSuite (https://github.com/paul-kratky/CalcSuite)"
 
 TITLE = {"ti84": "TI-84 Plus CE", "ti89": "TI-89 Titanium"}
@@ -794,168 +780,35 @@ def _dump_89t(connect, steps, backup_folder):
 
 # ---- Emulators ----
 
-def _get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
-
-
-def _download(url, dest, size_hint, report, stage):
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    h = hashlib.sha256()
-    m = hashlib.md5()
-    tmp = dest + ".part"
-    done = 0
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-        total = int(r.headers.get("Content-Length") or size_hint or 0)
-        t = 0.0
-        while True:
-            chunk = r.read(1 << 16)
-            if not chunk:
-                break
-            f.write(chunk)
-            h.update(chunk)
-            m.update(chunk)
-            done += len(chunk)
-            if report and time.time() - t > 0.25:
-                t = time.time()
-                report(stage, "Downloading: %s of %s" % (cf.human_size(done), cf.human_size(total)), done, total)
-    return tmp, h.hexdigest(), m.hexdigest(), done
-
-
 def cemu_path():
-    """CEmu.exe that get_emulator("84") put in place, or None"""
-    path = os.path.join(emulators_folder(), "CEmu", "CEmu.exe")
-    return path if os.path.isfile(path) else None
-
-
-def _tiemu_registered():
-    """Where Windows says TiEmu is installed: its installer (Inno Setup) registers
-    App Paths\\tiemu.exe and an uninstall entry with InstallLocation. [paths to try]"""
-    try:
-        import winreg
-    except ImportError:
-        return []
-    out = []
-    views = [(winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY),
-             (winreg.HKEY_CURRENT_USER, 0)]
-    for root, view in views:
-        try:
-            with winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\App Paths\tiemu.exe", 0,
-                                winreg.KEY_READ | view) as k:
-                out.append(winreg.QueryValueEx(k, "")[0])
-        except OSError:
-            pass
-        try:
-            with winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\Uninstall", 0,
-                                winreg.KEY_READ | view) as k:
-                for i in range(winreg.QueryInfoKey(k)[0]):
-                    try:
-                        name = winreg.EnumKey(k, i)
-                        if "tiemu" not in name.lower():
-                            continue
-                        with winreg.OpenKey(k, name) as sub:
-                            loc = winreg.QueryValueEx(sub, "InstallLocation")[0]
-                        out += [os.path.join(loc, "tiemu.exe"), os.path.join(loc, "bin", "tiemu.exe")]
-                    except OSError:
-                        continue
-        except OSError:
-            pass
-    return [p.strip('"') for p in out if p]
+    """CEmu.exe: the one in the release (_internal\\emulators), else the one a source run
+    downloaded into the cache; None when there's neither"""
+    import emulator_files
+    return emulator_files.cemu_exe()
 
 
 def tiemu_path():
-    """tiemu.exe where TiEmu's own installer put it (the registry, then Program Files and
-    emulators\\TiEmu), or None"""
-    cands = _tiemu_registered()
-    cands += [os.path.join(emulators_folder(), "TiEmu", "bin", "tiemu.exe"),
-              os.path.join(emulators_folder(), "TiEmu", "tiemu.exe")]
-    for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-        base = os.environ.get(env)
-        if base:
-            for d in ("TiEmu", "TiEmu3", "TiEmu3-gdb"):
-                cands += [os.path.join(base, d, "bin", "tiemu.exe"), os.path.join(base, d, "tiemu.exe")]
-    for c in cands:
-        if os.path.isfile(c):
-            return c
-    return None
+    """tiemu.exe as it comes with CalcSuite (or a source run fetched it), or None. Only
+    CalcSuite's own copy: a TiEmu installed on the PC needs a GTK runtime installed for all
+    programs, which CalcSuite doesn't ask for (and its settings would go to Program Files)."""
+    import emulator_files
+    found = emulator_files.tiemu_source()
+    return os.path.join(found[0], "tiemu.exe") if found else None
 
 
 def get_emulator(model, report=None):
-    """Downloads the emulator for the model, checked; returns {"path", "version", "sha256",
-    "verified_by", "ready"}. ready is False for TiEmu: its setup.exe (path) is for the user to
-    run. Raises PcCopyError("download", ...)."""
+    """The emulator for the model, ready: nothing to do when it came with CalcSuite; from the
+    source tree it's downloaded into the cache (pinned and checked, emulator_files.ensure).
+    Returns {"path", "version", "ready": True, "bundled", ...}. Raises PcCopyError("download",
+    ...)."""
+    import emulator_files
     slug = cb.slug_of(model)
-    return _get_cemu(report) if slug == "ti84" else _get_tiemu(report)
-
-
-def _get_cemu(report):
-    pick = dict(CEMU_PINNED, url="https://github.com/%s/releases/download/%s/%s" %
-                (CEMU_REPO, CEMU_PINNED["tag"], CEMU_PINNED["asset"]), digest=None)
-    try:  # A newer release is taken only when GitHub gives its SHA-256
-        rel = _get_json("https://api.github.com/repos/%s/releases/latest" % CEMU_REPO)
-        for a in rel.get("assets", []):
-            if re.match(r"CEmu-.*_win64_Qt6\.exe$", a["name"]) and (a.get("digest") or "").startswith("sha256:"):
-                pick = {"tag": rel["tag_name"], "asset": a["name"], "size": a["size"],
-                        "sha256": a["digest"][7:], "url": a["browser_download_url"], "digest": "github"}
-                break
-    except (OSError, ValueError, KeyError):
-        pass
-    folder = os.path.join(emulators_folder(), "CEmu")
-    os.makedirs(folder, exist_ok=True)
-    dest = os.path.join(folder, "CEmu.exe")
-    stamp = os.path.join(folder, "calcsuite.json")
     try:
-        with open(stamp, encoding="utf-8") as f:
-            have = json.load(f)
-        if have.get("sha256") == pick["sha256"] and os.path.isfile(dest) and cb.sha256(dest) == pick["sha256"]:
-            return dict(have, path=dest, ready=True)
-    except (OSError, ValueError):
-        pass
-    if report:
-        report("download", "Downloading CEmu %s from GitHub..." % pick["tag"], 0, pick["size"])
-    try:
-        tmp, sha, _md5, n = _download(pick["url"], dest, pick["size"], report, "download")
-    except OSError as e:
-        raise PcCopyError("download", "CEmu couldn't be downloaded: %s" % e)
-    if sha != pick["sha256"]:
-        os.remove(tmp)
-        raise PcCopyError("download", "the CEmu download doesn't match its SHA-256 (got %s): not used" % sha)
-    os.replace(tmp, dest)
-    info = {"name": "CEmu", "version": pick["tag"], "file": pick["asset"], "size": n, "sha256": sha,
-            "verified_by": "GitHub's SHA-256 digest" if pick["digest"] else "the SHA-256 pinned in CalcSuite",
-            "source": pick["url"], "licence": "GPL-3.0", "signed": False,
-            "downloaded": datetime.datetime.now().isoformat(timespec="seconds")}
-    with open(stamp, "w", encoding="utf-8") as f:
-        json.dump(info, f, indent=1)
-    return dict(info, path=dest, ready=True)
-
-
-def _get_tiemu(report):
-    found = tiemu_path()
-    if found:
-        return {"name": "TiEmu", "path": found, "ready": True, "version": "installed", "sha256": None,
-                "verified_by": None}
-    folder = os.path.join(emulators_folder(), "TiEmu")
-    os.makedirs(folder, exist_ok=True)
-    dest = os.path.join(folder, TIEMU_ZIP["name"])
-    if report:
-        report("download", "Downloading TiEmu 3.03 from SourceForge...", 0, TIEMU_ZIP["size"])
-    try:
-        tmp, sha, md5, _n = _download(TIEMU_URL, dest, TIEMU_ZIP["size"], report, "download")
-    except OSError as e:
-        raise PcCopyError("download", "TiEmu couldn't be downloaded: %s" % e)
-    if sha != TIEMU_ZIP["sha256"] or md5 != TIEMU_ZIP["md5"]:
-        os.remove(tmp)
-        raise PcCopyError("download", "the TiEmu download doesn't match its checksums: not used")
-    os.replace(tmp, dest)
-    with zipfile.ZipFile(dest) as z:
-        z.extract("setup.exe", folder)
-    setup = os.path.join(folder, "setup.exe")
-    return {"name": "TiEmu", "path": setup, "ready": False, "version": "3.03 (2010)", "sha256": sha,
-            "verified_by": "SourceForge's MD5 and the SHA-256 pinned in CalcSuite",
-            "todo": "Run %s yourself to install TiEmu (it's TiEmu's own installer, from 2010, "
-                    "unsigned), then open the PC copy again." % setup}
+        st = emulator_files.ensure(slug, report)
+    except (OSError, emulator_files.EmulatorFilesError, subprocess.SubprocessError) as e:
+        raise PcCopyError("download", "%s couldn't be made ready: %s" % ("CEmu" if slug == "ti84" else "TiEmu", e))
+    path = cemu_path() if slug == "ti84" else tiemu_path()
+    return dict(st, path=path, ready=bool(path))
 
 
 def backup_files(folder):
@@ -981,7 +834,7 @@ def emulator_command(model, rom, files=(), emulator=None, fresh=True, extra=()):
         return cmd
     exe = emulator or tiemu_path()
     if not exe:
-        raise PcCopyError("open", "TiEmu isn't installed (get_emulator(\"89\") downloads its installer)")
+        raise PcCopyError("open", "TiEmu isn't there (get_emulator(\"89\") gets it ready)")
     cmd = [exe] + list(extra) + ["-rom=" + rom]
     return cmd
 
@@ -1000,13 +853,17 @@ def open_in_emulator(model, rom=None, backup=None, files=None, emulator=None, fr
             raise PcCopyError("open", "no ROM of the %s yet: dump one first" % TITLE[slug])
         rom = roms[0]["path"]
         backup = backup or roms[0]["info"].get("backup")
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    if slug == "ti89":  # TiEmu takes one file at a time: sent from its own window
+        import emulator_files
+        cmd, env = emulator_files.tiemu_prepare(rom)
+        full = dict(os.environ)
+        full.update(env)
+        return subprocess.Popen(cmd, cwd=os.path.dirname(cmd[0]), creationflags=flags, close_fds=True, env=full)
     if files is None:
         folder = backup or latest_backup(slug)
         files = backup_files(folder) if folder and os.path.isdir(folder) else []
-        if slug == "ti89":
-            files = []  # TiEmu takes one -send= file at a time: sent from its own window
     cmd = emulator_command(slug, rom, files, emulator, fresh)
-    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     return subprocess.Popen(cmd, cwd=os.path.dirname(cmd[0]), creationflags=flags, close_fds=True)
 
 
@@ -1018,10 +875,7 @@ def make_pc_copy(model, report=None, cancel=None, connect=None, open_emulator=Tr
     if open_emulator:
         emu = get_emulator(model, report)
         res["emulator"] = emu
-        if emu.get("ready"):
-            res["process"] = open_in_emulator(model, res["rom"], res["backup"])
-        else:
-            res["notes"].append(emu.get("todo", ""))
+        res["process"] = open_in_emulator(model, res["rom"], res["backup"])
     return res
 
 
