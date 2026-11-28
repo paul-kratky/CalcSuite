@@ -1687,6 +1687,8 @@ class App(object):
                                   padx=7, cursor="hand2")
         self.tab_left.bind("<Button-1>", lambda e: self.scroll_tabs(-1))
         self.tab_right.bind("<Button-1>", lambda e: self.scroll_tabs(1))
+        for w in (self.strip, self.tab_left, self.tab_right):
+            w.bind("<MouseWheel>", self.tab_wheel)
         self.drop_mark = tk.Frame(self.strip, bg=th.ACCENT, width=3)
         self.tab_order = []   # The tabs' keys in the strip's order (drag a tab to move it)
         self.tab_window = (0, 0)
@@ -1707,7 +1709,7 @@ class App(object):
         self.root.after(1000, self.tick)
         self.root.after(15, self.pump)
         middle_click_autoscroll(self.root)
-        self.root.bind("<Configure>", lambda e: e.widget is self.root and self.fit_tabs_soon(), add="+")
+        self.root.bind("<Configure>", self.root_configured, add="+")
 
     def pump(self):
         """Tk's thread, ~60 times a second: the work other threads asked for, then each
@@ -1740,7 +1742,14 @@ class App(object):
     # ---- The tab strip ----
     TAB_MAX = 210  # A tab's title at most this wide (pixels at 100%); the full one in its tooltip
     TAB_MIN = 120  # ...shrunk down to this when many tabs don't fit, before the strip scrolls
-    DRAG = 6       # Pixels the mouse moves with the button down before a click becomes a drag
+    DRAG = 8       # Pixels (at 100%) the mouse moves sideways with the button down, and
+    DRAG_HOLD = 0.15  # the seconds it's held, before a click becomes a drag: a click stays a click
+    FIT_DEBOUNCE = 50  # ms after the window's width stops changing before the tabs are fitted again
+    clock = staticmethod(time.monotonic)  # The self-test sets its own
+    drag = None
+    fit_tabs_job = None
+    fit_width = None   # The window's width the tabs were last fitted for (a move keeps it)
+    fit_count = 0      # How many times the tabs were fitted (the self-test counts them)
     tab_limit = TAB_MAX  # The titles' width now (fit_tabs lowers it when tabs don't fit)
 
     def tab_name(self, key):
@@ -1767,25 +1776,25 @@ class App(object):
             # closes the emulator (CEmu saves its state); a tool's tab closes the tool
             shut = tk.Label(inner, text="✕", bg=th.PANEL, fg=th.DIM, font=(th.FONT, 9), cursor="hand2")
             shut.pack(side="right", padx=(10, 0))
-            if key == "editor":
-                shut.bind("<Button-1>", lambda e: (self.editor and self.editor.close(), "break")[-1])
-            elif tool:
-                shut.bind("<Button-1>", lambda e, k=key: (self.close_tool_tab(k), "break")[-1])
-            else:
-                shut.bind("<Button-1>", lambda e, k=key: (self.close_emulator_tab(k), "break")[-1])
+            # Closes on the release over the ✕ (pressed, then slid off it: nothing happens)
+            shut.bind("<ButtonPress-1>", lambda e: "break")
+            shut.bind("<ButtonRelease-1>", lambda e, k=key: self.tab_shut_release(k, e))
             shut.bind("<Enter>", lambda e: shut.configure(fg=th.ACCENT))
             shut.bind("<Leave>", lambda e: shut.configure(fg=th.DIM))
         fps = tk.Label(inner, text="", bg=th.PANEL, fg=th.DIM, font=(th.FONT, 9))
         fps.pack(side="left", padx=(8, 0))
         line = tk.Frame(f, bg=th.PANEL, height=2)
         line.pack(fill="x", side="bottom")
-        # Click: shows the tab; drag it left or right: moves it (All screens stays first)
-        for w in (f, inner, dot, name, fps):
+        # A click anywhere on it (its dot, name, status, the line under it) shows the tab at
+        # once; dragged left or right it moves (All screens stays first)
+        parts = (f, inner, dot, name, fps, line)
+        for w in parts:
             w.bind("<ButtonPress-1>", lambda e, k=key: self.tab_press(k, e))
             w.bind("<B1-Motion>", lambda e, k=key: self.tab_motion(k, e))
             w.bind("<ButtonRelease-1>", lambda e, k=key: self.tab_release(k, e))
-            w.bind("<MouseWheel>", lambda e: self.scroll_tabs(-1 if e.delta > 0 else 1))
+            w.bind("<MouseWheel>", self.tab_wheel)
         tip = th.Tooltip(f, "", below=True)
+        tip.cover(*parts[1:])  # Resting on any part shows it; moving between the parts keeps it
         self.tab_widgets[key] = dict(frame=f, dot=dot, name=name, fps=fps, line=line, inner=inner,
                                      full=text, tip=tip, shut=shut)
         self.set_tab_title(key, text)
@@ -1798,8 +1807,10 @@ class App(object):
         pos = 0 if key == wc.FIRST else wc.insert_at(names, mine, saved)
         self.tab_order = order[:pos] + [key] + order[pos:]
         f.bind("<Destroy>", lambda e, w=f: e.widget is w and self.fit_tabs_soon(), add="+")
-        self.pack_tabs()
-        self.fit_tabs_soon()
+        # Its status changed width ("connecting", a frame rate, the editor's file name): fitted
+        # again (the strip could run under the buttons until the next resize)
+        f.bind("<Configure>", lambda e, k=key: self.tab_resized(k, e), add="+")
+        self.fit_tabs()  # In its place at once, the others shortened if need be (no flash of all)
 
     def set_tab_title(self, key, text):
         """The tab's title: a tool's short form ("Compare: TI-84 Plus CE"), cut with "…" to the
@@ -1808,15 +1819,52 @@ class App(object):
         if w is None:
             return
         w["full"] = text
+        shown = self.tab_shown_text(key, self.tab_limit)
+        if w["name"].cget("text") != shown:
+            w["name"].configure(text=shown)
+        w["tip"].text = text if shown != text else ""
+
+    def ui_scale(self):
+        try:
+            return max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
+        except (tk.TclError, ValueError):
+            return 1.0
+
+    def tab_measure(self, text):
+        """The width of text in the tabs' title font (pixels), remembered"""
+        cache = getattr(self, "tab_measures", None)
+        if cache is None:
+            cache = self.tab_measures = {}
+            self.tab_font = tkfont.Font(root=self.root, font=(th.FONT, 10, "bold"))
+        if text not in cache:
+            if len(cache) > 2000:
+                cache.clear()
+            cache[text] = self.tab_font.measure(text)
+        return cache[text]
+
+    def tab_shown_text(self, key, limit):
+        """The title a tab shows when titles may be limit pixels (at 100%) wide"""
+        text = self.tab_widgets[key]["full"]
         short = wc.short_title(text) if tool_tabs.is_tool_key(key) else text
         try:
-            scale = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
-            font = tkfont.Font(root=self.root, font=w["name"].cget("font"))
-            shown = wc.ellipsize(short, int(self.tab_limit * scale), font.measure)
+            return wc.ellipsize(short, int(limit * self.ui_scale()), self.tab_measure)
         except (tk.TclError, ValueError):
-            shown = short
-        w["name"].configure(text=shown)
-        w["tip"].text = text if shown != text else ""
+            return short
+
+    def tab_button_width(self, key, compact, shown):
+        """The width a tab's button asks for with that title, compact (less padding, no status
+        unless it's the current tab) or not: worked out, nothing on the screen changed"""
+        w = self.tab_widgets[key]
+        name = w["name"]
+        width = 2 * (8 if compact else 14)
+        width += name.winfo_reqwidth() - self.tab_measure(name.cget("text")) + self.tab_measure(shown)
+        if w["dot"].winfo_manager():
+            width += w["dot"].winfo_reqwidth() + 7
+        if not (compact and key != self.current):
+            width += w["fps"].winfo_reqwidth() + 8
+        if w["shut"] is not None:
+            width += w["shut"].winfo_reqwidth() + 10
+        return width
 
     def tab_keys(self):
         """The tabs in the strip's order (the ones still open)"""
@@ -1831,19 +1879,36 @@ class App(object):
         with ‹ › to scroll to the others"""
         keys = self.tab_keys()
         start, end = window or (0, len(keys))
-        for k in keys:
-            self.tab_widgets[k]["frame"].pack_forget()
-        self.tab_left.pack_forget()
-        self.tab_right.pack_forget()
-        for i, k in enumerate(keys):
-            if i == 0 or start <= i < end:
-                self.tab_widgets[k]["frame"].pack(side="left")
-        if window and (start > 1 or end < len(keys)):
-            self.tab_left.configure(fg=th.FG if start > 1 else th.GREY)
-            self.tab_right.configure(fg=th.FG if end < len(keys) else th.GREY)
-            self.tab_left.pack(side="left", after=self.tab_widgets[keys[0]]["frame"])
-            self.tab_right.pack(side="left")
+        arrows = bool(window) and (start > 1 or end < len(keys))
+        frames = [self.tab_widgets[k]["frame"] for i, k in enumerate(keys) if i == 0 or start <= i < end]
+        want = frames[:1] + ([self.tab_left] if arrows else []) + frames[1:] + \
+            ([self.tab_right] if arrows else [])
         self.tab_window = (start, end)
+        try:
+            if arrows:
+                fl, fr = (th.FG if start > 1 else th.GREY), (th.FG if end < len(keys) else th.GREY)
+                if self.tab_left.cget("fg") != fl:
+                    self.tab_left.configure(fg=fl)
+                if self.tab_right.cget("fg") != fr:
+                    self.tab_right.configure(fg=fr)
+            if self.strip.pack_slaves() == want:
+                return  # As it is (unmapping the tabs and mapping them again flickers)
+            for w in self.strip.pack_slaves():
+                if w not in want:
+                    w.pack_forget()
+            prev = None
+            for w in want:  # Each moved into its place in the order: one that stays isn't unmapped
+                if prev is None:
+                    have = self.strip.pack_slaves()
+                    if not have:
+                        w.pack(side="left")
+                    elif have[0] is not w:
+                        w.pack(side="left", before=have[0])
+                else:
+                    w.pack(side="left", after=prev)
+                prev = w
+        except tk.TclError:
+            pass
 
     def scroll_tabs(self, step):
         """‹ / › (or the wheel over the tabs): the run of tabs shown moves by one"""
@@ -1854,44 +1919,97 @@ class App(object):
         self.tab_first = start + step
         self.fit_tabs(scrolled=True)
 
-    def fit_tabs_soon(self):
-        if getattr(self, "fit_tabs_job", None) is None:
-            self.fit_tabs_job = self.root.after(30, self.fit_tabs)
+    def tab_resized(self, key, ev):
+        w = self.tab_widgets.get(key)
+        if w is None or w.get("seen_width") == ev.width:
+            return
+        w["seen_width"] = ev.width
+        self.fit_tabs_soon()
+
+    def tab_wheel(self, ev):
+        self.scroll_tabs(-1 if ev.delta > 0 else 1)
+        return "break"
+
+    def root_configured(self, ev):
+        """The window moved or changed size. A move (anything that keeps its width) changes
+        nothing in the strip: the tabs are fitted again only for a new width, once it has
+        stopped changing for FIT_DEBOUNCE ms. A tab's tooltip goes (it'd stay where the tab was)."""
+        if ev.widget is not self.root:
+            return
+        for w in self.tab_widgets.values():
+            w["tip"].leave()
+        if ev.width == self.fit_width:
+            return
+        self.fit_width = ev.width
+        self.fit_tabs_soon(self.FIT_DEBOUNCE, restart=True)
+
+    def fit_tabs_soon(self, delay=30, restart=False):
+        """The tabs fitted again shortly (asked several times: once). restart: counted from now."""
+        if self.fit_tabs_job is not None:
+            if not restart:
+                return
+            try:
+                self.root.after_cancel(self.fit_tabs_job)
+            except tk.TclError:
+                pass
+        self.fit_tabs_job = self.root.after(delay, self.fit_tabs_later)
+
+    def fit_tabs_later(self):
+        """fit_tabs_soon's timer. While a tab is held down (a click, a drag) nothing in the strip
+        moves under the mouse: it's fitted when the button is let go."""
+        self.fit_tabs_job = None
+        d = self.drag
+        if d is not None and self.clock() - d["t"] < 5:  # (a release Tk never saw: 5 s at most)
+            self.fit_tabs_job = self.root.after(50, self.fit_tabs_later)
+            return
+        self.fit_tabs()
 
     def fit_tabs(self, scrolled=False):
         """Many tabs in a narrow window: the tabs not shown lose their status text ("connecting",
         the frame rate) and some padding, then the titles get shorter (with "…"), then the strip
         shows a run of whole tabs with ‹ › to scroll (the shown one always in sight). Write a
         program and Open in its own window always keep their place."""
-        self.fit_tabs_job = None
+        if self.fit_tabs_job is not None:  # Done now: the one asked for isn't needed
+            try:
+                self.root.after_cancel(self.fit_tabs_job)
+            except tk.TclError:
+                pass
+            self.fit_tabs_job = None
+        self.fit_count += 1
         try:
             avail = (self.root.winfo_width() - self.pop_btn.winfo_reqwidth() -
                      self.write_btn.winfo_reqwidth() - self.pccopies_btn.winfo_reqwidth() - 46)
-            if avail <= 100:
-                return
             keys = self.tab_keys()
-            self.pack_tabs()
+            if avail <= 100:  # Not laid out yet: all of them, fitted once it is
+                self.pack_tabs()
+                return
+            # The first step that fits, worked out without touching the tabs (trying each step
+            # on the tabs themselves drew every one: the strip flashed on every fit)
             steps = [(False, self.TAB_MAX)] + [(True, lim) for lim in
                                                range(self.TAB_MAX, self.TAB_MIN - 1, -15)]
-            ws = []
+            fits = False
             for compact, limit in steps:
-                for k in keys:
-                    w = self.tab_widgets[k]
-                    hide = compact and k != self.current
-                    w["inner"].pack_configure(padx=8 if compact else 14)
-                    if hide and w["fps"].winfo_manager():
-                        w["fps"].pack_forget()
-                    elif not hide and not w["fps"].winfo_manager():
-                        w["fps"].pack(side="left", padx=(8, 0), after=w["name"])
-                if limit != self.tab_limit:
-                    self.tab_limit = limit
-                    for k in keys:
-                        self.set_tab_title(k, self.tab_widgets[k]["full"])
-                self.strip.update_idletasks()
-                ws = [self.tab_widgets[k]["frame"].winfo_reqwidth() for k in keys]
+                ws = [self.tab_button_width(k, compact, self.tab_shown_text(k, limit)) for k in keys]
                 if sum(ws) <= avail:
-                    self.tab_first = 1
-                    return
+                    fits = True
+                    break
+            for k in keys:  # Then that step, changing only what differs
+                w = self.tab_widgets[k]
+                hide = compact and k != self.current
+                pad = 8 if compact else 14
+                if str(w["inner"].pack_info().get("padx")) != str(pad):
+                    w["inner"].pack_configure(padx=pad)
+                if hide and w["fps"].winfo_manager():
+                    w["fps"].pack_forget()
+                elif not hide and not w["fps"].winfo_manager():
+                    w["fps"].pack(side="left", padx=(8, 0), after=w["name"])
+            self.tab_limit = limit
+            for k in keys:
+                self.set_tab_title(k, self.tab_widgets[k]["full"])
+            if fits:
+                self.tab_first = 1
+                self.pack_tabs()
+                return
             arrows = self.tab_left.winfo_reqwidth() + self.tab_right.winfo_reqwidth()
             cur = keys.index(self.current) if self.current in keys else None
             self.pack_tabs(wc.visible_window(ws, None if scrolled else cur, avail - arrows,
@@ -1902,15 +2020,42 @@ class App(object):
 
     # ---- Dragging a tab to a new place ----
     def tab_press(self, key, ev):
-        self.drag = dict(key=key, x=ev.x_root, moving=False, index=None, others=[])
+        """A press shows the tab at once (the click); it becomes a drag only once the mouse has
+        moved DRAG px sideways (scaled) with the button held DRAG_HOLD s"""
+        self.drag = dict(key=key, x=ev.x_root, t=self.clock(), moving=False, index=None, others=[])
+        w = self.tab_widgets.get(key)
+        if w is not None:
+            w["tip"].leave()
         self.show_tab(key)
+
+    def tab_shut_release(self, key, ev):
+        """The ✕ let go of: the tab closes when the mouse is still over the ✕"""
+        w = self.tab_widgets.get(key)
+        shut = w["shut"] if w else None
+        if shut is None:
+            return "break"
+        try:
+            over = 0 <= ev.x < shut.winfo_width() and 0 <= ev.y < shut.winfo_height()
+            if not over:
+                shut.configure(fg=th.DIM)
+                return "break"
+        except tk.TclError:
+            return "break"
+        if key == "editor":
+            if self.editor:
+                self.editor.close()
+        elif tool_tabs.is_tool_key(key):
+            self.close_tool_tab(key)
+        else:
+            self.close_emulator_tab(key)
+        return "break"
 
     def tab_motion(self, key, ev):
         d = getattr(self, "drag", None)
         if not d or d["key"] != key or key == wc.FIRST:
             return
         if not d["moving"]:
-            if abs(ev.x_root - d["x"]) < self.DRAG:
+            if abs(ev.x_root - d["x"]) < self.DRAG * self.ui_scale() or self.clock() - d["t"] < self.DRAG_HOLD:
                 return
             d["moving"] = True
             self.root.configure(cursor="sb_h_double_arrow")
@@ -1932,8 +2077,10 @@ class App(object):
         self.drop_mark.lift()
 
     def tab_release(self, key, ev):
-        d, self.drag = getattr(self, "drag", None), None
+        d, self.drag = self.drag, None
         if not d or not d["moving"]:
+            if self.fit_tabs_job is not None:  # A fit waited for the button
+                self.fit_tabs()
             return
         self.drop_mark.place_forget()
         self.root.configure(cursor="")
@@ -2419,7 +2566,9 @@ class App(object):
             elif not m.present:
                 text = "not plugged in"
             elif here:
-                text = "%.1f fps" % m.fps if m.fps else ""
+                # Padded with figure spaces: 9.8 and 12.3 fps take the same width (the tabs
+                # beside it don't shift every second)
+                text = ("%4.1f" % m.fps).replace(" ", "\u2007") + " fps" if m.fps else ""
             else:
                 text = "connecting"
             if sec is not None:

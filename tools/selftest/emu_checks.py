@@ -266,6 +266,25 @@ def session_checks():
     s6.poll()
     threading.Timer(0.1, lambda: setattr(p6, "code", 0)).start()
     f += check(s6.close_wait(timeout=3) == "closed" and s6.state == eh.CLOSED, "session: close_wait: it closes")
+    # TiEmu's splash ("3.03", a little box on the desktop) is hidden while it starts and after;
+    # any other window of its own (a question) stays, and is reported once
+    import emu_tabs
+    w7, others = FakeWin(), []
+    s7 = eh.EmuSession(w7, lambda: host[0], lambda: FakeProc(8), title_re=emu_tabs.TIEMU_TITLE,
+                       clock=lambda: clock[0], stray_re=emu_tabs.TIEMU_SPLASH, on_other=others.append)
+    s7.start()
+    w7.add(93, 8, "3.03", 180, 105)
+    s7.poll()
+    hidden_early = not w7.wins[93]["visible"] and s7.state == eh.STARTING
+    w7.add(94, 8, "TiEmu (TI89t)")
+    w7.add(95, 8, "Question")
+    s7.poll()
+    w7.wins[93]["visible"] = True  # Shown again after it was taken in
+    clock[0] += 1
+    s7.poll()
+    f += check(hidden_early and s7.state == eh.EMBEDDED and not w7.wins[93]["visible"] and
+               w7.wins[95]["visible"] and others == ["Question"],
+               "session: TiEmu's splash hidden (starting and after), its other windows kept and reported once")
     return f
 
 

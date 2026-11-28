@@ -370,7 +370,7 @@ class EmuSession(object):
 
     def __init__(self, win, host, popen, title_re=None, embed=True, clock=time.monotonic,
                  on_change=None, window_wait=WINDOW_WAIT_S, aspect=None, natural=False, strays=None,
-                 sizer=None, keep_frame=False):
+                 sizer=None, keep_frame=False, stray_re=None, on_other=None):
         self.win, self.host, self.popen = win, host, popen
         self.aspect = aspect  # The window's width / height in the frame (None: fill the frame)
         self.natural = natural  # True: the window keeps its own size, centred (TiEmu's skin)
@@ -390,6 +390,13 @@ class EmuSession(object):
         # after the window is taken in. Hidden, not closed: CEmu's docks without UI edit mode
         # aren't closable (WM_CLOSE leaves them up: tried 2026-11-28), and closing one re-floats it.
         self.strays = set(strays or ())
+        # stray_re: titles matching it are strays too (TiEmu's splash, titled with its version:
+        # "3.03", a little box on the desktop while it starts: hidden while it starts and after)
+        self.stray_re = re.compile(stray_re) if stray_re else None
+        # on_other(title): told once per title of any other visible window of the process (a
+        # question it asks is never hidden: the tab logs it, so we learn what it was)
+        self.on_other = on_other
+        self.others_seen = set()
         self.sweep_until = 0.0
         self.hidden_strays = []
         self.moves = 0          # How many times fit() moved it (a window that fights its size shows here)
@@ -454,6 +461,8 @@ class EmuSession(object):
                 self.kill()
             return self.state
         if self.state == STARTING:
+            if self.has_strays():
+                self.hide_strays()  # Its splash, before its main window is there
             hwnd = pick_window(self.win.windows_of(self.proc.pid), self.title_re)
             if hwnd:
                 self.hwnd = hwnd
@@ -480,22 +489,35 @@ class EmuSession(object):
             elif self.clock() - self.t_keep > KEEP_EVERY_S:
                 self.t_keep = self.clock()
                 self.fit(force=False)
-                if self.strays and self.clock() < self.sweep_until:
+                if self.has_strays() and self.clock() < self.sweep_until:
                     self.hide_strays()
         elif self.state == OWN and self.hwnd and not self.win.alive(self.hwnd):
             hwnd = pick_window(self.win.windows_of(self.proc.pid), self.title_re)
             self.hwnd = hwnd
         return self.state
 
+    def has_strays(self):
+        return bool(self.strays or self.stray_re or self.on_other)
+
+    def is_stray(self, title):
+        return title in self.strays or bool(self.stray_re and self.stray_re.match(title or ""))
+
     def hide_strays(self):
         """Hides the process's visible windows titled like a stray (never its main window, a
-        message box or anything else). Returns how many."""
+        message box or anything else: those go to on_other). Returns how many."""
         n = 0
         for w in self.win.windows_of(self.proc.pid):
-            if w["hwnd"] != self.hwnd and w.get("visible") and w.get("title") in self.strays:
+            if w["hwnd"] == self.hwnd or not w.get("visible"):
+                continue
+            title = w.get("title") or ""
+            if self.is_stray(title):
                 self.win.show(w["hwnd"], 0)  # SW_HIDE
-                self.hidden_strays.append(w["title"])
+                self.hidden_strays.append(title)
                 n += 1
+            elif (self.on_other is not None and title not in self.others_seen and
+                  not (self.title_re and re.search(self.title_re, title))):
+                self.others_seen.add(title)
+                self.on_other(title)
         return n
 
     def _ours(self):
@@ -532,7 +554,7 @@ class EmuSession(object):
         self.win.redraw(parent)
         self.win.show(self.hwnd)
         self.sweep_until = self.clock() + SWEEP_S
-        if self.strays:
+        if self.has_strays():
             self.hide_strays()
         self._set(EMBEDDED, "")
         return True
