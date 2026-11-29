@@ -198,8 +198,13 @@ jobs:
           $zip = (Get-ChildItem out/CalcSuite-*-win64.zip).FullName
           $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           $h = @{ 'x-apikey' = $env:VT_API_KEY }
-          $up = curl.exe -s --fail -X POST https://www.virustotal.com/api/v3/files -H "x-apikey: $env:VT_API_KEY" --form "file=@$zip" | ConvertFrom-Json
-          if (-not $up.data.id) { "Upload failed: skipped"; exit 0 }
+          # Files over 32 MB (the zip with CEmu and TiEmu is ~44 MB) go to a one-time upload URL
+          $url = "https://www.virustotal.com/api/v3/files"
+          if ((Get-Item $zip).Length -gt 32MB) {
+            $url = (Invoke-RestMethod "https://www.virustotal.com/api/v3/files/upload_url" -Headers $h).data
+          }
+          $up = curl.exe -s --fail -X POST $url -H "x-apikey: $env:VT_API_KEY" --form "file=@$zip" | ConvertFrom-Json
+          if (-not $up.data.id) { "Upload failed ($((Get-Item $zip).Length) bytes): skipped"; exit 0 }
           $stats = $null
           foreach ($i in 1..40) {
             Start-Sleep 15
