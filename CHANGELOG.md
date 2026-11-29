@@ -2,6 +2,25 @@
 
 What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40, Windows 11.
 
+## [Unreleased]
+
+### Added
+
+- **Readable pictures: text and diagrams on the TI-84 Plus CE and the TI-Nspire.** Make a
+  picture spots a picture with text or a diagram in it (code, notes, a formula sheet, a
+  circuit), draws it in sharp greys instead of blended dots, measures its letters and cuts it
+  into as many screens as it takes for them to come out about 8 pixels tall: between lines of
+  text, across too for a wide one. The 84 gets a Pic per screen and **PAGES**, a TI-Basic viewer
+  (the arrow keys turn the pages); the Nspire one program with every screen. Previous / Next
+  under the preview show each screen. New choices: **Pages** (Readable, Smaller text and fewer
+  screens, One screen) and **Dots** (Automatic, Text, Text keep colours, Black and white).
+
+### Fixed
+
+- **Dragging a picture onto Make a picture closed CalcSuite.** The drop's window procedure
+  called into Tk from inside Tk's own event handling, and Python aborted the app on the next
+  event. Drops now wait for Tk's own timer; a drop that can't be read goes to errors.log.
+
 ## [1.0.4] - 2026-11-28
 
 ### Added

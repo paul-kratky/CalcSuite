@@ -93,11 +93,24 @@ def _spans(start, length, n):
     return out
 
 
-def resample(src, tw, th, mode=FIT, bg=(255, 255, 255)):
+def layout_crop(sw, sh, tw, th, mode, crop=None):
+    """layout() for a part of the picture: crop = (x, y, w, h) in the source's pixels (None:
+    all of it). The source rectangle comes back in the whole picture's coordinates."""
+    if crop is None:
+        return layout(sw, sh, tw, th, mode)
+    cx, cy, cw, ch = crop
+    cx, cy = max(0.0, float(cx)), max(0.0, float(cy))
+    cw, ch = min(float(cw), sw - cx), min(float(ch), sh - cy)
+    (sx, sy, w, h), dst = layout(cw, ch, tw, th, mode)
+    return (cx + sx, cy + sy, w, h), dst
+
+
+def resample(src, tw, th, mode=FIT, bg=(255, 255, 255), crop=None):
     """src (an Img) onto a tw x th Img: each target pixel the average of the source pixels it
-    covers (the nearest one when enlarging). Pure Python: picture_load uses Windows' own
-    scaling when it can, this is the fallback (and what the self-test checks)."""
-    (sx, sy, sw, sh), (dx, dy, dw, dh) = layout(src.w, src.h, tw, th, mode)
+    covers (the nearest one when enlarging). crop: only that part of src (see layout_crop).
+    Pure Python: picture_load uses Windows' own scaling when it can, this is the fallback
+    (and what the self-test checks)."""
+    (sx, sy, sw, sh), (dx, dy, dw, dh) = layout_crop(src.w, src.h, tw, th, mode, crop)
     out = Img(tw, th, fill=bg)
     xs = [(max(0, min(a, src.w - 1)), max(1, min(b, src.w))) for a, b in _spans(sx, sw, dw)]
     ys = [(max(0, min(a, src.h - 1)), max(1, min(b, src.h))) for a, b in _spans(sy, sh, dh)]

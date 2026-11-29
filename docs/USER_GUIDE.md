@@ -322,7 +322,8 @@ Press-to-Test.
 own: **Open picture...**, **Paste** (ctrl+V: a copied picture or picture file), or drag one onto
 it. The preview is what the calculator will show, pixel for pixel. **Fit** keeps the whole
 picture (bars around, white or black), fills the screen (the edges cut off) or stretches it;
-**Dots** blends the few colours into smooth shades (Smooth, Pattern) or keeps flat colours.
+**Dots** blends the few colours into smooth shades (Smooth, Pattern), keeps flat colours, or
+draws text sharply (below).
 
 | | What it makes | See it on the calculator |
 | --- | --- | --- |
@@ -334,6 +335,28 @@ picture (bars around, white or black), fills the screen (the edges cut off) or s
 **Send** sends it to the calculator of this tab (asking before replacing a name); **Save...**
 writes the file (for the Nspire a `.tns`, or the `.py`). TI's own `ti_image` module only shows
 pictures that TI's software put into a document, which is why the Nspire gets a program.
+
+**Text and diagrams stay readable.** A screenshot of code, notes, a formula sheet or a circuit
+squeezed onto one small screen turns its letters into smudges, so with **Dots** and **Pages** on
+their first choice (Automatic, Readable) the window looks at the picture first. When it finds
+text or a diagram (a plain background, a few colours of ink, letter-sized shapes) it says so
+above the instructions and:
+
+- draws it with **Text** dots: the calculator's greys, not blended, so letters keep sharp edges
+  and the coloured specks a Windows screenshot's font smoothing would leave are gone
+- measures its letters and scales it so they come out about 8 calculator pixels tall, trimming
+  the empty margin, then cuts it into as many screens as that takes: between lines of text,
+  down and, for a wide picture, across (a page cut through a line starts a little before the
+  cut, so each word is whole on one of the two)
+- on the TI-84 Plus CE: one Pic per screen (Pic1, Pic2, ... after Pic9 comes Pic0, so at most
+  10) plus **PAGES**, a small program that shows them: run `prgm PAGES`, the arrow keys (and
+  enter) turn the pages, clear ends. An Image becomes Pics by itself unless you chose Image
+- on the TI-Nspire CX II: one program with every screen; the arrow keys turn the pages, esc ends
+
+**Previous** / **Next** under the preview (or the arrow keys) show each screen. **Pages:
+Smaller text, fewer screens** trades size for fewer pages, **One screen** puts it all on one.
+Dots also has **Text, keep colours** (coloured text, e.g. code's syntax colours, stays coloured)
+and **Black and white**. A photo is left as before: one screen, Smooth.
 
 ### Clearing a calculator
 

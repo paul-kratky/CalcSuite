@@ -11,6 +11,7 @@ fitting, the Nspire program, PC pictures in (GDI+ and Tk), and the window with i
 - picture_load: a PNG and a BMP (as the clipboard's DIB) read by Windows' GDI+, the Tk fallback
 - the window: built with a faked calculator, a picture loaded, Send goes through the faked
   link (the 84's send_prepared, the Nspire's send_nspire_files), Save writes the files
+- dropping: Explorer-style drops reach on_drop without aborting the app (drop_child.py)
 
     python -I tools/selftest/picture_checks.py
 """
@@ -199,6 +200,7 @@ class FakeDraw(object):
                 for xx in range(max(0, x), min(pf.NSPIRE_W, x + w)):
                     row[xx] = self.colour
         td.fill_rect = fill_rect
+        td.draw_text = lambda x, y, text: setattr(self, "text", text)  # The page number
         ts = types.ModuleType("ti_system")
         ts.get_key = lambda *a: "esc"
         return {"ti_draw": td, "ti_system": ts}
@@ -401,9 +403,178 @@ def window():
     return f
 
 
+# ---- Readable pictures: text and diagrams (picture_pages) ----
+
+def text_image(lines=40, words=8, bg=(255, 255, 255), ink=(20, 20, 20)):
+    """A page of 'text': letters 5 x 9 blocks 2 apart, words of 4, lines 16 apart, a blank
+    line after every 5. Letters are 9 tall, so they need a scale of LETTER_PX / 9."""
+    w = 12 + words * (4 * 7 + 6)
+    h = 12 + lines * 16 + (lines // 5) * 16
+    img = pf.Img(w, h, fill=bg)
+    y = 6
+    for line in range(lines):
+        x = 6
+        for _w in range(words):
+            for _l in range(4):
+                for yy in range(y, y + 9):
+                    o = 3 * (yy * w + x)
+                    img.px[o:o + 15] = bytes(ink) * 5
+                x += 7
+            x += 6
+        y += 16 + (16 if line % 5 == 4 else 0)
+    return img
+
+
+def readable():
+    import picture_pages as pp
+    import picture_window as pw
+    f = 0
+    page = text_image()
+    a = pp.analyse_img(page)
+    f += check(a.text and a.letter == 9 and a.bg == (255, 255, 255), "a page of text is text, letters 9 tall (%s, %s)"
+               % (a.why, a.letter))
+    a2 = pp.analyse_img(text_image(bg=(18, 18, 22), ink=(230, 230, 230)))
+    f += check(a2.text and a2.bg == (18, 18, 22), "light text on a dark background is text too")
+    f += check(not pp.analyse_img(test_image()).text, "a colourful picture isn't text (%s)" % pp.analyse_img(test_image()).why)
+    half = pp.analyse_img(page, 0.5)
+    f += check(half.letter == 18 and half.box[2] == 2 * a.box[2], "an analysis copy at half size measures in the source's pixels")
+
+    # Cutting: at a blank line in the span's second half; with none, the next span overlaps
+    counts = [1] * 10 + [0] + [1] * 9 + [0] * 3 + [1] * 5
+    f += check(pp.cut_spans(counts, 12) == [(0, 10), (11, 22), (23, 28)], "cuts fall on blank lines, blank starts skipped (%s)"
+               % pp.cut_spans(counts, 12))
+    solid = [5] * 30
+    solid[9] = 1
+    spans = pp.cut_spans(solid, 12, overlap=2)
+    f += check(spans[0] == (0, 9) and spans[1][0] == 7, "no blank line: the least ink in the last quarter, the next overlaps (%s)" % spans)
+
+    # make(): the pure-Python Source path (no GDI+), the 84's Pic size
+    src = pl.Source(page.w, page.h, "zztext", img=page)
+    pg = pp.make(src, pf.CE_PIC_W, pf.CE_PIC_H, 10)
+    f += check(pg is not None and len(pg.imgs) > 1 and all((i.w, i.h) == (pf.CE_PIC_W, pf.CE_PIC_H) for i in pg.imgs),
+               "tall text: several full screens (%d)" % (len(pg.imgs) if pg else 0))
+    f += check(pg and abs(pg.letter_px - pp.LETTER_PX) < 0.6 and not pg.squeezed and pg.cols == 1,
+               "letters come out LETTER_PX tall, one column (%.1f, %d columns)" % (pg.letter_px, pg.cols) if pg else "make")
+    tight = pp.make(src, pf.CE_PIC_W, pf.CE_PIC_H, 2)
+    f += check(len(tight.imgs) <= 2 and tight.squeezed, "too many screens: smaller until they fit (%d)" % len(tight.imgs))
+    small = pl.Source(page.w, 80, "zzline", img=crop_rows(page, 80))
+    one = pp.make(small, pf.CE_PIC_W, pf.CE_PIC_H, 10)
+    f += check(len(one.imgs) == 1 and one.letter_px > pp.LETTER_PX, "a few lines fill one screen, bigger")
+    f += check(pp.make(pl.Source(300, 200, "zzphoto", img=test_image()), pf.CE_PIC_W, pf.CE_PIC_H, 10) is None,
+               "a photo isn't cut (one screen as before)")
+
+    # Text colours: greys only, no dither; black and white: two colours
+    shot = pg.imgs[0]
+    idx = pp.text_indices(shot, pf.CE_PALETTE, pp.TEXT, (255, 255, 255))
+    greys = {i for i, c in enumerate(pf.CE_PALETTE) if max(c) - min(c) <= 16}
+    f += check(set(idx) <= greys and pf.CE_PALETTE.index((0, 0, 0)) in set(idx), "Text: the 84's greys and black only")
+    bw = pp.text_indices(shot, pf.CE_PALETTE, pp.BW, (255, 255, 255))
+    f += check(len(set(bw)) == 2, "Black and white: two colours")
+    red = pf.Img(4, 1, bytes((255, 255, 255, 230, 20, 20, 20, 20, 20, 255, 255, 255)))
+    col = pp.text_indices(red, pf.CE_PALETTE, pp.TEXT_COLOUR, (255, 255, 255))
+    f += check(pf.CE_PALETTE[col[1]] == (255, 0, 0) and pf.CE_PALETTE[col[2]] == (0, 0, 0),
+               "Text, keep colours: red ink stays red, black stays black")
+
+    # The 84's viewer: Pic order (Pic9 then Pic0), tokenizes cleanly, every page recalled
+    f += check(pp.pic_numbers(8, 3) == [8, 9, 0] and pp.pics_free_from(9) == 2, "Pic slots run 1-9 then 0")
+    warn = []
+    prog = cf.program_8xp(pp.viewer_84([1, 2, 3]), pp.VIEWER_84, warnings=warn)
+    text = pp.viewer_84([1, 2, 3])
+    f += check(not warn and all("RecallPic %d" % d in text for d in (1, 2, 3)) and "min(3,P)" in text,
+               "PAGES tokenizes and recalls each Pic (%d bytes)" % len(prog))
+
+    # convert(): Automatic on each calculator
+    st = pw.default_settings("ti84")
+    res = pw.convert(src, st)
+    f += check(res.want_pic and res.file_name == "Image1.8ca", "84 Image with text: asks for Pics")
+    st.update(kind="pic", name="Pic1")
+    res = pw.convert(src, st)
+    names = [n for n, _b, _v in res.files]
+    f += check(names[0] == "Pic1.8ci" and names[-1] == "PAGES.8xp" and len(res.pages) == len(names) - 1,
+               "84 Pic with text: Pic1.. and PAGES (%s)" % ", ".join(names))
+    f += check(all(pf.read_picture(b)[0] == "Pic" for n, b, _v in res.files[:-1]), "each page is a real Pic file")
+    f += check("prgm, PAGES" in res.how and "Text or a diagram" in res.info, "the info says what it found and how to look")
+    st.update(pages="one")
+    f += check(len(pw.convert(src, st).files) == 1, "One screen: one Pic, no viewer")
+    st = pw.default_settings("ti89")
+    res89 = pw.convert(src, st)
+    f += check(set(pf.read_picture(res89.blob)[2].px) <= {0, 255}, "89 Automatic on text: black and white")
+    st = pw.default_settings("nspire")
+    st.update(name="zztext")
+    resn = pw.convert(src, st)
+    f += check(len(resn.pages) > 1 and "PAGES = (" in resn.py, "Nspire with text: every screen in one program (%d)" % len(resn.pages))
+    fake = run_program(resn.py)
+    want = resn.pages[0]
+    bad = sum(1 for y in range(pf.NSPIRE_H - 14) for x in range(pf.NSPIRE_W)
+              if tuple(fake.canvas[y][x]) != want.get(x, y))
+    f += check(bad == 0, "the program paints the first screen exactly (%d pixels differ)" % bad)
+    return f
+
+
+def readable_window():
+    """The window with a page of text: Automatic moves the 84 to Pics, the preview turns the
+    pages, Send sends every Pic and PAGES through the faked link"""
+    f = 0
+    import tkinter as tk
+    import picture_window as pw
+    os.makedirs(OUT, exist_ok=True)
+    png = os.path.join(OUT, "zztext.png")
+    with open(png, "wb") as fh:
+        fh.write(pf.png_bytes(text_image()))
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        m = FakeMirror(root, "ti84")
+        win = pw.PictureWindow(root, m, OUT, path=png).panel
+        ok = wait(root, lambda: win.result is not None and not win.busy and not win.dirty
+                  and len(win.result.files) > 1)
+        res = win.result
+        f += check(ok and win.st["kind"] == "pic" and res.files[-1][0] == "PAGES.8xp",
+                   "text in the window: Automatic picks Pics and PAGES (%s)" % (res and res.files[0][0]))
+        f += check(ok and win.nav.winfo_manager() == "pack" and "Screen 1 of" in win.page_label.cget("text"),
+                   "the preview shows which screen (%s)" % win.page_label.cget("text"))
+        win.turn(1)
+        f += check(win.page == 1 and "Screen 2 of" in win.page_label.cget("text"), "Next turns the page")
+        win.turn(-5)
+        f += check(win.page == 0, "Previous stops at the first")
+        win.send()
+        wait(root, lambda: win.status.cget("text").startswith("Sent "), 10)
+        f += check(len(m.sent) == len(res.files) and "PAGES" in win.status.cget("text"),
+                   "Send sends every Pic and the viewer (%d files: %s)" % (len(m.sent), win.status.cget("text")[:70]))
+        # The user's own pick of As stays
+        win.user_kind = True
+        win.set_choices("kind", pw.KINDS["ti84"], "image")
+        win.kind_changed()
+        ok = wait(root, lambda: win.result is not None and not win.busy and not win.dirty
+                  and win.result.file_name.endswith(".8ca"))
+        f += check(ok and win.st["kind"] == "image", "an Image picked by hand stays an Image")
+        win.close()
+    finally:
+        root.destroy()
+    return f
+
+
+def crop_rows(img, h):
+    return pf.Img(img.w, h, bytes(img.px[:3 * img.w * h]))
+
+
+def dropping():
+    """Files dropped from Explorer reach on_drop and don't abort the app (drop_child.py, in its
+    own process: the old crash killed the interpreter)"""
+    if sys.platform != "win32":
+        return 0
+    import subprocess
+    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "drop_child.py"), os.path.abspath(__file__)],
+                       capture_output=True, text=True, timeout=60)
+    out = (p.stdout + p.stderr).strip()
+    return check(p.returncode == 0 and "DROPS 3 True" in out,
+                 "dropped files arrive and the app survives (exit %#x: %s)" % (p.returncode & 0xFFFFFFFF, out[-200:]))
+
+
 def main():
     f = 0
-    for part in (formats_84, formats_89, colours, fitting, nspire, loading, window):
+    for part in (formats_84, formats_89, colours, fitting, nspire, loading, window, readable, readable_window,
+                 dropping):
         try:
             f += part()
         except Exception:
