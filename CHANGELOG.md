@@ -101,6 +101,9 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   (checked first) and shows the ROMs folder.
 
 ### Fixed
+- **alpha + Y= on a TI-84 Plus CE** (its FRAC shortcut menu) said there was no such key: the link has no
+  code for the OS 5 shortcut menus, so alpha + Y= opens MATH's FRAC tab (the same items), alpha + WINDOW
+  the MATH menu (FUNC items), alpha + TRACE VARS' Y-VARS tab.
 - **The tab strip jumped while the window was dragged** (worst with the TI-89 Titanium PC copy
   tab open beside the calculators' tabs). Every move of the window fitted the tabs again, and each
   fit unpacked all the tabs and drew every trial size (full, then shorter titles) before the one

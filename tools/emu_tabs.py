@@ -1132,12 +1132,12 @@ class EmuTab(object):
         if not name or not taps:
             return
         calc = self.target.calc
-        if mod:
-            name = calc.modified(mod, name)
-        code = calc.code_for(name) if name else None
-        if code is not None:
-            for tap in list(taps):
-                tap("key %x" % code)
+        names = calc.modified_keys(mod, name) if mod else [name]
+        for n in names or []:
+            code = calc.code_for(n)
+            if code is not None:
+                for tap in list(taps):
+                    tap("key %x" % code)
 
     def toggle_panels(self):
         """CEmu's panels: its docks (Variables, Capture, Settings, the debugger...) and menu bar, or

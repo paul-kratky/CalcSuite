@@ -733,12 +733,12 @@ class Mirror(object):
             self.set_status("%s + %s: no such key on the %s (%s is off again)" % (
                 label, self.calc.keys_label(names), self.calc.title, label))
             return None
-        out = self.calc.modified(mod, names[0])
+        out = self.calc.modified_keys(mod, names[0])
         if out is None:
             self.set_status("%s + %s: no such key on the %s over the link (%s is off again)" % (
                 label, self.calc.keys_label(names), self.calc.title, label))
             return None
-        return [out]
+        return out
 
     def press(self, names, keysym=None, what=None):
         """Key names clicked in the Keys panel (a row, or a calculator key): the armed modifier
