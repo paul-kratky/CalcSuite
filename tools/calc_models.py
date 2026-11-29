@@ -71,12 +71,27 @@ class Calc(object):
         raise NotImplementedError
 
     @classmethod
+    def modified_keys(cls, mod, name):
+        """Like modified(), but an entry may be a short key sequence with a label (alpha + Y= on
+        the CE: its FRAC shortcut menu, reached as MATH then left, the FRAC tab): [key names],
+        or None when there's no such combination over the link"""
+        entry = cls.MODIFIED.get(mod, {}).get(name) if isinstance(name, str) else None
+        if isinstance(entry, tuple):
+            keys = list(entry[1])
+            return keys if all(cls.code_for(k) is not None for k in keys) else None
+        one = cls.modified(mod, name)
+        return [one] if one is not None else None
+
+    @classmethod
     def modified(cls, mod, name):
         """A sticky modifier (2nd, alpha, diamond, ctrl, shift) and the next key -> the key
-        name pressed, or None when the calculator has no such combination over the link"""
+        name pressed, or None when the calculator has no such combination over the link (or
+        it's a key sequence: modified_keys)"""
         if not isinstance(name, str):
             return None
         out = cls.MODIFIED.get(mod, {}).get(name)
+        if isinstance(out, tuple):
+            return None
         if out is None and mod in ("shift", "alpha") and len(name) == 1 and name.isalpha():
             out = name.upper() if mod == "shift" or cls.slug == "ti84" else name
         if out is None and mod == "ctrl" and cls.code_for("ctrl+" + name.lower()) is not None:
@@ -89,7 +104,8 @@ class Calc(object):
         extra = []
         for label, mod in cls.PAD_MODS:
             if name in cls.MODIFIED.get(mod, {}):
-                lab = cls.calc_label(cls.MODIFIED[mod][name])
+                entry = cls.MODIFIED[mod][name]
+                lab = entry[0] if isinstance(entry, tuple) else cls.calc_label(entry)
                 for lead in (label + " ", label):  # '2nd: QUIT', not '2nd: 2nd QUIT'
                     if lab.startswith(lead):
                         lab = lab[len(lead):]
@@ -578,7 +594,15 @@ class Ti84(Calc):
     MODIFIED = {"2nd": {"mode": "quit", "y=": "statplot", "window": "tblset", "zoom": "format",
                         "trace": "calc", "graph": "table", "math": "test", "apps": "angle",
                         "prgm": "draw", "vars": "distr", "stat": "list", "del": "ins"},
-                "alpha": {"math": "A", "apps": "B", "prgm": "C"}}
+                # alpha + the top row opens the CE's shortcut menus (OS 5): the link has no key
+                # code for them, so the same items are reached through their full menus. FRAC
+                # (n/d, Un/d, F<>D, n/d<>Un/d) is MATH's last tab; FUNC (summation, nDeriv,
+                # fnInt, logBASE) is in MATH; YVAR is VARS' Y-VARS tab. MTRX's quick matrix
+                # template has no other way in.
+                "alpha": {"math": "A", "apps": "B", "prgm": "C",
+                          "y=": ("FRAC menu (MATH, FRAC tab)", ["math", "left"]),
+                          "window": ("FUNC items (MATH menu)", ["math"]),
+                          "trace": ("YVAR menu (VARS, Y-VARS tab)", ["vars", "right"])}}
     double_click, right_click, middle_click = "enter", "clear", None
     click_help = (("Click a menu line", "picks it (arrows to it, ENTER)"),)
     # Tried on a TI-84 Plus CE, OS 5.4.0 (MathPrint): each typed what its row says

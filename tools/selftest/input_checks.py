@@ -84,7 +84,8 @@ def pad_checks():
     for calc in cm.CALCS:
         f += check(calc.PAD_KEYS and calc.PAD_MODS and all(calc.code_for(n) is not None for n in calc.PAD_KEYS),
                    "calculator keys (%s): every key has a code" % calc.slug)
-        targets = [v for d in calc.MODIFIED.values() for v in d.values()]
+        targets = [k for d in calc.MODIFIED.values() for v in d.values()
+                   for k in (v[1] if isinstance(v, tuple) else [v])]  # A (label, [keys]) sequence too
         f += check(all(calc.code_for(v) is not None for v in targets),
                    "calculator keys (%s): every 2nd/alpha/diamond/ctrl key has a code" % calc.slug)
         rows = [k for _g, rs in calc.key_groups() for _pc, _c, k in rs if k]
@@ -469,8 +470,26 @@ def _shot(root, path):
         print("note: no screenshot (%s)" % e)
 
 
+def shortcut_menu_checks():
+    """alpha + the CE's top row (its OS 5 shortcut menus, no link key code of their own) goes
+    through the full menus: alpha Y= is MATH then left (the FRAC tab) (bench, 2026-11-28)"""
+    from calc_models import Ti84
+    f = 0
+    f += check(Ti84.modified_keys("alpha", "y=") == ["math", "left"],
+               "CE alpha + Y=: the FRAC menu as MATH, left (FRAC tab)")
+    f += check(Ti84.modified_keys("alpha", "trace") == ["vars", "right"] and
+               Ti84.modified_keys("alpha", "window") == ["math"],
+               "CE alpha + TRACE: VARS, Y-VARS tab; alpha + WINDOW: MATH")
+    f += check(Ti84.modified_keys("alpha", "zoom") is None and Ti84.modified("alpha", "y=") is None,
+               "CE alpha + ZOOM (quick matrix) has no route; modified() stays single-key")
+    f += check(Ti84.modified_keys("2nd", "mode") == ["quit"] and Ti84.modified_keys("alpha", "math") == ["A"],
+               "CE single-key combinations unchanged (2nd MODE = QUIT, alpha MATH = A)")
+    f += check("FRAC menu" in Ti84.pad_tip("y="), "CE Keys panel tooltip names the FRAC menu")
+    return f
+
+
 def main():
-    f = code_checks()
+    f = code_checks() + shortcut_menu_checks()
     f += pad_checks()
     f += mirror_key_checks()
     f += capture_checks()
