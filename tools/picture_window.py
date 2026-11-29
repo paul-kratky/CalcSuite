@@ -9,6 +9,11 @@ Send it to the calculator of this tab, or save the file.
 - TI-Nspire CX II: a Python program that paints the picture (ti_draw, 318 x 212), its size
   picked to stay under 20 KB.
 
+Text and diagrams stay readable (picture_pages.py): Automatic spots them, draws them in sharp
+greys, and cuts them into as many screens as their letters need: several Pics plus PAGES (a
+TI-Basic viewer, the arrow keys turn the pages) on the 84, one program with every page on the
+Nspire. The preview shows each page; the arrows under it (or the arrow keys) turn them.
+
 The conversion runs on a worker thread; its results come back through a queue the window
 reads with after(), so no worker ever touches Tk. Formats: picture_formats.py; reading PC
 pictures: picture_load.py.
@@ -29,6 +34,7 @@ if HERE not in sys.path:
 
 import picture_formats as pf  # noqa: E402
 import picture_load as pl  # noqa: E402
+import picture_pages as pp  # noqa: E402
 import ui_theme as th  # noqa: E402
 
 TITLES = {"ti84": "TI-84 Plus CE", "ti89": "TI-89 Titanium", "nspire": "TI-Nspire CX II"}
@@ -40,7 +46,20 @@ KINDS = {
 }
 FITS = ((pf.FIT, "Whole picture (bars around)"), (pf.FILL, "Fill the screen (cut the edges)"),
         (pf.STRETCH, "Stretch to the screen"))
-DITHERS = ((pf.DIFFUSE, "Smooth (blend dots)"), (pf.PATTERN, "Pattern"), (pf.NONE, "None (flat colours)"))
+AUTO = "auto"
+# Dots: how the picture becomes the calculator's colours. Automatic picks Text for a picture
+# with text or a diagram in it (picture_pages.analyse), Smooth for a photo.
+DITHERS = ((AUTO, "Automatic (Text for text and diagrams)"), (pf.DIFFUSE, "Smooth (blend dots)"),
+           (pf.PATTERN, "Pattern"), (pf.NONE, "None (flat colours)"),
+           (pp.TEXT, "Text (sharp letters, greys)"), (pp.TEXT_COLOUR, "Text, keep colours"),
+           (pp.BW, "Black and white"))
+DITHERS_89 = ((AUTO, "Automatic (Text for text and diagrams)"), (pf.DIFFUSE, "Smooth (blend dots)"),
+              (pf.PATTERN, "Pattern"), (pf.NONE, "None (flat colours)"), (pp.TEXT, "Text (sharp letters)"))
+# Pages (the 84's Pic and the Nspire): text and diagrams cut into as many screens as their
+# letters need to be readable (picture_pages.make); a photo is always one screen
+PAGES = ((AUTO, "Readable (as many screens as it needs)"), ("small", "Smaller text, fewer screens"),
+         ("one", "One screen"))
+LETTERS = {AUTO: pp.LETTER_PX, "small": pp.LETTER_PX_SMALL}
 DETAILS = (("auto", "Best that fits 20 KB"), ("1", "Every pixel"), ("2", "2 x 2 pixels"),
            ("3", "3 x 3 pixels"), ("4", "4 x 4 pixels"), ("6", "6 x 6 pixels"))
 COLOURS = ("8", "16", "32", "64")
@@ -50,14 +69,20 @@ PREVIEW_W, PREVIEW_H = 640, 430
 class Result(object):
     """One conversion: what the calculator will show, the file, how to see it there"""
 
-    def __init__(self, preview, blob, file_name, var, info, scale=1, py=None):
+    def __init__(self, preview, blob, file_name, var, info, scale=1, py=None, how=None,
+                 pages=None, files=None, text=None):
         self.preview, self.blob, self.file_name, self.var = preview, blob, file_name, var
         self.info, self.scale, self.py = info, scale, py
+        self.how = how                          # "On the 84: ..." (Send repeats it)
+        self.pages = pages or [preview]         # What each screen shows (the preview turns them)
+        self.files = files or [(file_name, blob, var)]  # Everything Send and Save write
+        self.text = text                        # picture_pages.Analysis, when it was looked at
+        self.want_pic = False                   # Text on the 84 as an Image: a Pic would read better
 
 
 def default_settings(slug):
     return {"model": slug, "kind": KINDS[slug][0][0], "fit": pf.FIT, "bg": "white",
-            "dither": pf.DIFFUSE, "brightness": 0, "contrast": 0,
+            "dither": AUTO, "pages": AUTO, "brightness": 0, "contrast": 0,
             "name": default_name(slug, KINDS[slug][0][0]), "detail": "auto", "colours": "32"}
 
 
@@ -73,59 +98,149 @@ def default_name(slug, kind, stem=None):
 
 def convert(source, st):
     """source (a picture_load.Source) + the window's settings -> a Result. Raises ValueError
-    for a bad name. Pure apart from source.render: the self-test calls it directly."""
+    for a bad name. Pure apart from source.render: the self-test calls it directly.
+
+    Automatic Dots and the Pages setting look at the picture first (picture_pages.analyse,
+    once per picture): text or a diagram gets the Text dots and, on the 84's Pic and the
+    Nspire, as many screens as its letters need."""
     slug, kind = st["model"], st["kind"]
     bg = (0, 0, 0) if st.get("bg") == "black" else (255, 255, 255)
     fit, dither = st["fit"], st["dither"]
+    pages_mode = st.get("pages", AUTO)
     look = lambda img: pf.adjust(img, st.get("brightness", 0), st.get("contrast", 0))
     name = (st.get("name") or "").strip()
+    a = pp.analyse(source) if dither == AUTO or (pages_mode != "one" and slug != "ti89") else None
+    text = a is not None and a.text
+    if dither == AUTO:
+        dither = pp.TEXT if text else pf.DIFFUSE
+    if slug == "ti89" and dither in pp.TEXT_MODES:
+        dither = pp.BW  # Black and white is all the 89 has
+    tbg = a.bg if a is not None else bg  # The picture's own background: text is pushed from it
+    found = ("Text or a diagram: " if text and st["dither"] == AUTO else "")
+    split = text and pages_mode != "one"
+
     if slug == "ti84" and kind == "image":
         img = look(source.render(pf.CE_IMAGE_W, pf.CE_IMAGE_H, fit, bg))
-        vals = pf.to_565(img, dither)
+        if dither in pp.TEXT_MODES:
+            vals = pf.to_565(pp.text_rgb(img, dither, tbg), pf.NONE)
+        else:
+            vals = pf.to_565(img, dither)
         blob = pf.ce_image_8ca(vals, name)
         shown = pf.Img(img.w, img.h, b"".join(bytes(pf.rgb565(v)) for v in vals))
         var = "Image%d" % pf.name_digit(name, "Image")
-        return Result(shown, blob, var + ".8ca", var, (
-            "%s (.8ca, %s, kept in Archive). On the 84: Graph, 2nd FORMAT, Background %s "
-            "(or BackgroundOn %s in a program). Shown 2 x 2: 266 x 166."
-            % (var, _kb(blob), var, var)), scale=2)
+        how = ("On the 84: Graph, 2nd FORMAT, Background %s (or BackgroundOn %s in a program). "
+               "Shown 2 x 2: 266 x 166." % (var, var))
+        res = Result(shown, blob, var + ".8ca", var, "%s%s (.8ca, %s, kept in Archive). %s"
+                     % (found, var, _kb(blob), how), scale=2, how=how, text=a)
+        res.want_pic = split  # Text reads far better as Pics, a page each
+        return res
     if slug == "ti84":
-        img = look(source.render(pf.CE_PIC_W, pf.CE_PIC_H, fit, bg))
-        idx = pf.quantize(img, pf.CE_PALETTE, dither)
-        blob = pf.ce_pic_8ci(idx, name)
-        d = pf.name_digit(name, "Pic")
-        return Result(pf.paint(img.w, img.h, idx, pf.CE_PALETTE), blob, "Pic%d.8ci" % d, "Pic%d" % d, (
-            "Pic%d (.8ci, %s). On the 84: Graph, 2nd DRAW, STO, RecallPic %d, Enter "
-            "(ClrDraw clears it)." % (d, _kb(blob), d)))
+        first = pf.name_digit(name, "Pic")
+        pg = pp.make(source, pf.CE_PIC_W, pf.CE_PIC_H, pp.pics_free_from(first),
+                     LETTERS.get(pages_mode, pp.LETTER_PX)) if split else None
+        screens = [look(i) for i in pg.imgs] if pg else [look(source.render(pf.CE_PIC_W, pf.CE_PIC_H, fit, bg))]
+        nums = pp.pic_numbers(first, len(screens))
+        files, shown = [], []
+        for img, d in zip(screens, nums):
+            if dither in pp.TEXT_MODES:
+                idx = pp.text_indices(img, pf.CE_PALETTE, dither, tbg)
+            else:
+                idx = pf.quantize(img, pf.CE_PALETTE, dither)
+            files.append(("Pic%d.8ci" % d, pf.ce_pic_8ci(idx, "Pic%d" % d), "Pic%d" % d))
+            shown.append(pf.paint(img.w, img.h, idx, pf.CE_PALETTE))
+        if len(files) == 1:
+            d = nums[0]
+            how = "On the 84: Graph, 2nd DRAW, STO, RecallPic %d, Enter (ClrDraw clears it)." % d
+            info = "%s%sPic%d (.8ci, %s). %s" % (found, _letters(pg, "to fit one Pic"), d, _kb(files[0][1]), how)
+        else:
+            files.append((pp.VIEWER_84 + ".8xp", pf.cf.program_8xp(pp.viewer_84(nums), pp.VIEWER_84),
+                          pp.VIEWER_84))
+            names = "Pic%d-Pic%d" % (nums[0], nums[-1])
+            how = ("On the 84: prgm, %s, Enter: the arrow keys turn the pages, clear ends." % pp.VIEWER_84)
+            info = "%s%d screens, %s, plus %s to show them (%s in all). %s%s" % (
+                found, len(files) - 1, names, pp.VIEWER_84, _kb(b"".join(f[1] for f in files)),
+                _letters(pg, "to fit the Pics from Pic%d on" % first), how)
+        return Result(shown[0], files[0][1], files[0][0], files[0][2], info, how=how, pages=shown,
+                      files=files, text=a)
     if slug == "ti89":
         w, h = (int(v) for v in kind.split(":")[1].split("x"))
         img = pf.grey(look(source.render(w, h, fit, bg)))
-        idx = pf.quantize(img, pf.MONO, dither)
+        if dither == pp.BW:
+            idx = pp.text_indices(img, pf.MONO, pp.BW, tbg)
+        else:
+            idx = pf.quantize(img, pf.MONO, dither)
         blob = pf.ti89_pic_89i(idx, w, h, name)
+        how = ("On the 89: Home screen, type RclPic %s and Enter, then open the Graph screen "
+               "(diamond F3)." % name)
         return Result(pf.paint(w, h, idx, pf.MONO), blob, name + ".89i", name, (
-            "%s (.89i, %s, %d x %d black and white). On the 89: Home screen, type RclPic %s "
-            "and Enter, then open the Graph screen (diamond F3)." % (name, _kb(blob), w, h, name)))
+            "%s%s (.89i, %s, %d x %d black and white). %s" % (found, name, _kb(blob), w, h, how)),
+            how=how, text=a)
     # TI-Nspire CX II
     if not pf.NSPIRE_NAME.match(name):
         raise ValueError("a program name is lower-case letters, digits and _ (up to 16), a letter first")
     ncol = int(st.get("colours", "16"))
+    if split:
+        return _nspire_pages(source, st, a, dither, look, name, ncol, found)
     scales = pf.NSPIRE_SCALES if st.get("detail", "auto") == "auto" else (int(st["detail"]),)
     for scale in scales:
         w, h, _x0, _y0 = pf.nspire_grid(scale)
         img = look(source.render(w, h, fit, bg))
-        pal = pf.median_cut(img, ncol)
-        idx = pf.quantize(img, pal, dither)
+        if dither in pp.TEXT_MODES:
+            pal = NSPIRE_TEXT_PALETTES[dither]
+            idx = pp.text_indices(img, pal, dither, tbg)
+        else:
+            pal = pf.median_cut(img, ncol)
+            idx = pf.quantize(img, pal, dither)
         py = pf.nspire_program(idx, pal, scale, name)
         if len(py) <= pf.NSPIRE_BUDGET or scale == scales[-1]:
             break
     big = len(py) > pf.NSPIRE_BUDGET
     shown = pf.paint(w, h, idx, pal)
+    how = "On the handheld: My Documents > %s.tns, then ctrl+R; any key ends it." % name
     return Result(shown, py.encode("ascii"), name + ".py", name, (
-        "%s.tns (a Python program, %s of Python, %d colours, %s). On the handheld: My "
-        "Documents > %s.tns, then ctrl+R; any key ends it.%s" % (
-            name, _kb(py), len(pal), "every pixel" if scale == 1 else "%d x %d pixels" % (scale, scale),
-            name, " Over 20 KB: slow to open on the handheld; pick bigger pixels or fewer colours."
-            if big else "")), scale=scale, py=py)
+        "%s%s.tns (a Python program, %s of Python, %d colours, %s). %s%s" % (
+            found, name, _kb(py), len(pal), "every pixel" if scale == 1 else "%d x %d pixels" % (scale, scale),
+            how, " Over 20 KB: slow to open on the handheld; pick bigger pixels or fewer colours."
+            if big else "")), scale=scale, py=py, how=how, text=a)
+
+
+# The Nspire's palettes for the Text dots (the 84 uses its own 15 colours)
+NSPIRE_TEXT_PALETTES = {pp.TEXT: pp.NSPIRE_GREYS, pp.TEXT_COLOUR: pp.NSPIRE_COLOURS, pp.BW: pp.MONO_BW}
+
+
+def _nspire_pages(source, st, a, dither, look, name, ncol, found):
+    """Text or a diagram on the Nspire: every screen in one program (picture_pages)"""
+    pg = pp.make(source, pf.NSPIRE_W, pf.NSPIRE_H, pp.NSPIRE_MOST_PAGES,
+                 LETTERS.get(st.get("pages", AUTO), pp.LETTER_PX))
+    screens = [look(i) for i in pg.imgs]
+    if dither in pp.TEXT_MODES:
+        pal = NSPIRE_TEXT_PALETTES[dither]
+        idxs = [pp.text_indices(img, pal, dither, a.bg) for img in screens]
+    else:  # One palette for every page: made from all of them stacked
+        stack = pf.Img(pf.NSPIRE_W, pf.NSPIRE_H * len(screens), b"".join(bytes(i.px) for i in screens))
+        pal = pf.median_cut(stack, ncol)
+        idxs = [pf.quantize(img, pal, dither) for img in screens]
+    py = pp.nspire_pages_program(idxs, pal, name)
+    shown = [pf.paint(pf.NSPIRE_W, pf.NSPIRE_H, idx, pal) for idx in idxs]
+    n = len(shown)
+    how = ("On the handheld: My Documents > %s.tns, then ctrl+R; %s" % (
+        name, "the arrow keys turn the pages, esc ends." if n > 1 else "any key ends it."))
+    info = "%s%s%s.tns (a Python program, %s, %s). %s%s" % (
+        found, _letters(pg, "to keep to %d screens" % pp.NSPIRE_MOST_PAGES), name, _kb(py), "%d screens" % n if n > 1 else "one screen", how,
+        " Over 20 KB: slow to open on the handheld; Smaller text makes fewer screens."
+        if len(py) > pf.NSPIRE_BUDGET else "")
+    return Result(shown[0], py.encode("ascii"), name + ".py", name, info, scale=1, py=py, how=how,
+                  pages=shown, text=a)
+
+
+def _letters(pg, why=""):
+    """How big the letters come out (and why they had to be smaller), for the info line"""
+    if pg is None:
+        return ""
+    s = "Letters about %d pixels tall" % int(round(pg.letter_px))
+    if pg.squeezed:
+        s += " (smaller than ideal %s)" % why
+    return s + ". "
 
 
 def _kb(blob):
@@ -172,6 +287,10 @@ class PicturePanel(tk.Frame):
             self.bind(seq, lambda e, fn=fn: (fn(), "break")[1])
         self.canvas.bind("<Button-1>", lambda e: self.focus_set(), add="+")
         self.bind("<Button-1>", lambda e: self.focus_set(), add="+")
+        # The result timer stops with the panel, however it goes (Close, or its tab or frame
+        # destroyed): a pending after() on a destroyed widget is a Tk background error
+        self.poll_job = None
+        self.bind("<Destroy>", lambda e: self.stop_polling() if e.widget is self else None, add="+")
         self.poll()
         if path:
             self.load(lambda: pl.load_file(path))
@@ -198,7 +317,11 @@ class PicturePanel(tk.Frame):
 
         self.models = [s for s in ("ti84", "ti89", "nspire")]
         self.combo(box, "For the", "model", [(s, TITLES[s]) for s in self.models], self.model_changed)
-        self.kind_box = self.combo(box, "As", "kind", KINDS[self.slug], self.kind_changed)
+        # Until the user picks As, text on the 84 moves from Image to Pic on its own (poll)
+        self.user_kind = False
+        self.kind_box = self.combo(box, "As", "kind", KINDS[self.slug],
+                                   lambda: (setattr(self, "user_kind", True), self.kind_changed()))
+        self.pages_box = self.combo(box, "Pages", "pages", PAGES, self.changed)
         self.name_row = tk.Frame(box, bg=th.PANEL)
         self.name_row.pack(fill="x", pady=(8, 0))
         self.name_label = tk.Label(self.name_row, text="Name", bg=th.PANEL, fg=th.DIM, width=9, anchor="w")
@@ -239,6 +362,18 @@ class PicturePanel(tk.Frame):
 
         self.canvas = tk.Canvas(right, bg=th.BG, highlightthickness=0, width=PREVIEW_W, height=PREVIEW_H)
         self.canvas.pack(fill="both", expand=True, padx=16, pady=(16, 8))
+        # Turning the pages of a picture cut into several screens (shown only then)
+        self.page = 0
+        self.nav = tk.Frame(right, bg=th.BG)
+        self.prev_btn = th.button(self.nav, "<  Previous", lambda: self.turn(-1))
+        self.prev_btn.pack(side="left")
+        self.page_label = tk.Label(self.nav, text="", bg=th.BG, fg=th.FG, padx=14)
+        self.page_label.pack(side="left")
+        self.next_btn = th.button(self.nav, "Next  >", lambda: self.turn(1))
+        self.next_btn.pack(side="left")
+        for seq, d in (("<Left>", -1), ("<Right>", 1), ("<Prior>", -1), ("<Next>", 1)):
+            self.bind(seq, lambda e, d=d: (self.turn(d), "break")[1])
+            self.canvas.bind(seq, lambda e, d=d: (self.turn(d), "break")[1])
         self.info = tk.Label(right, text="", bg=th.BG, fg=th.FG, anchor="w", justify="left", wraplength=620)
         self.info.pack(fill="x", padx=16)
         self.status = tk.Label(right, text="", bg=th.BG, fg=th.DIM, anchor="w", justify="left", wraplength=620)
@@ -286,8 +421,14 @@ class PicturePanel(tk.Frame):
                 c.row.pack(fill="x", pady=(8, 0), after=self.vars["combo_dither"].row)
             else:
                 c.row.pack_forget()
-        if not self.user_dither:
-            self.set_choices("dither", DITHERS, default_settings(model)["dither"])
+        # Each calculator its own Dots choices (the 89: black and white only); the pick stays
+        # when the new list has it, else Automatic
+        self.set_choices("dither", DITHERS_89 if model == "ti89" else DITHERS,
+                         self.st["dither"] if self.user_dither else AUTO)
+        if model == "ti89":
+            self.pages_box.row.pack_forget()  # The 89's picture is one screen
+        else:
+            self.pages_box.row.pack(fill="x", pady=(8, 0), after=self.kind_box.row)
         self.kind_changed(rename=True)
         here = self.m is not None and model == self.m.calc.slug
         self.send_btn.configure(text="Send to the %s" % TITLES[model] if here else "Send (this tab is the %s)"
@@ -351,6 +492,8 @@ class PicturePanel(tk.Frame):
         if self.source is not None:
             self.source.close()
         self.source = src
+        self.page = 0
+        self.user_kind = False  # A new picture: Automatic may move the 84 to Pic again
         if self.st["model"] != "ti84":
             self.name_var.set(default_name(self.st["model"], self.st["kind"], src.name))
         self.say("%s: %d x %d" % (src.name, src.w, src.h))
@@ -395,13 +538,19 @@ class PicturePanel(tk.Frame):
                 if gen == self.gen:
                     self.result, self.error = res, err
                     self.say("Not ready: %s" % err if err else "")
+                    if res is not None and res.want_pic and not self.user_kind \
+                            and self.st["model"] == "ti84" and self.st["kind"] == "image":
+                        # Text or a diagram: Pics, a screen each, read far better than one
+                        # small Image (the user's own pick of As stays)
+                        self.set_choices("kind", KINDS["ti84"], "pic")
+                        self.kind_changed()
                     self.draw()
         except queue.Empty:
             pass
         try:
             if self.dirty and not self.busy and self.job is None:
                 self.start()
-            self.win.after(60, self.poll)
+            self.poll_job = self.win.after(60, self.poll)
         except tk.TclError:
             pass
 
@@ -415,9 +564,21 @@ class PicturePanel(tk.Frame):
             c.create_text(cw // 2, ch // 2, fill=th.DIM, font=(th.FONT, 11), text=(
                 "Open, paste or drag a picture here" if self.source is None else "..."))
             self.info.configure(text="")
+            self.nav.pack_forget()
             self.update_buttons()
             return
-        img = res.preview
+        n = len(res.pages)
+        self.page = max(0, min(self.page, n - 1))
+        img = res.pages[self.page]
+        if n > 1:
+            self.nav.pack(pady=(0, 8), before=self.info)
+            var = res.files[self.page][2] if len(res.files) > self.page and len(res.files) > 1 else None
+            self.page_label.configure(text="Screen %d of %d%s" % (
+                self.page + 1, n, " (%s)" % var if var and var != pp.VIEWER_84 else ""))
+            self.prev_btn.configure(state="normal" if self.page > 0 else "disabled")
+            self.next_btn.configure(state="normal" if self.page < n - 1 else "disabled")
+        else:
+            self.nav.pack_forget()
         base = res.scale if model in ("ti84", "nspire") else 1
         zoom = max(1, min((cw - 8) // (img.w * base), (ch - 8) // (img.h * base)))
         try:
@@ -434,6 +595,16 @@ class PicturePanel(tk.Frame):
         c.create_image(x, y, image=ph, anchor="nw")
         self.info.configure(text=res.info)
         self.update_buttons()
+
+    def turn(self, d):
+        """The previous (-1) or next (1) screen in the preview"""
+        res = self.result
+        if res is None or len(res.pages) < 2:
+            return
+        page = max(0, min(self.page + d, len(res.pages) - 1))
+        if page != self.page:
+            self.page = page
+            self.draw()
 
     def update_buttons(self):
         ok = self.result is not None
@@ -460,6 +631,20 @@ class PicturePanel(tk.Frame):
     def save(self):
         res = self.current()
         if res is None:
+            return
+        if len(res.files) > 1:  # Several Pics and their viewer: into a folder
+            folder = filedialog.askdirectory(parent=self.win, title="Save the %d files into" % len(res.files),
+                                             initialdir=out_folder(self.kit, "pictures"))
+            if not folder:
+                return
+            try:
+                for file_name, blob, _var in res.files:
+                    with open(os.path.join(folder, file_name), "wb") as f:
+                        f.write(blob)
+                self.say("Saved %s in %s" % (", ".join(f[0] for f in res.files), folder))
+            except OSError as e:
+                log_error("saving calculator pictures")
+                self.say("Not saved: %s" % e)
             return
         ext = os.path.splitext(res.file_name)[1]
         nspire = self.st["model"] == "nspire"
@@ -493,15 +678,18 @@ class PicturePanel(tk.Frame):
             self.say("The %s isn't connected" % m.calc.title)
             return
         folder = out_folder(self.kit, "build", "pictures")
-        path = os.path.join(folder, res.file_name)
+        paths = []
         try:
-            with open(path, "wb") as f:
-                f.write(res.blob)
+            for file_name, blob, _var in res.files:
+                paths.append(os.path.join(folder, file_name))
+                with open(paths[-1], "wb") as f:
+                    f.write(blob)
         except OSError as e:
             log_error("writing a picture to send")
             self.say("Not sent: %s" % e)
             return
-        done = lambda ok, msg: self.say(msg)
+        path = paths[0]
+        how = res.how or res.info.split(". ", 1)[-1]
         mod = mirror_module()
         if m.calc.slug == "nspire":
             tns, error = mod.prepare_for_nspire(path)
@@ -510,17 +698,18 @@ class PicturePanel(tk.Frame):
                 return
             self.say("Sending %s.tns..." % res.var)
             m.send_nspire_files([(tns, "/")], lambda ok, msg: self.say(
-                msg + (". Run it: My Documents > %s, then ctrl+R" % res.var if ok else "")))
+                msg + (". " + how.replace("On the handheld: ", "Run it: ") if ok else "")))
             return
         import send_ti
         try:
-            wanted = send_ti.variables(res.blob, m.calc.slug)
+            jobs = [(p, send_ti.variables(blob, m.calc.slug)) for p, (_n, blob, _v) in zip(paths, res.files)]
         except ValueError as e:
             self.say("Not sent: %s" % e)
             return
-        self.say("Sending %s..." % res.var)
-        send_ti.send_prepared(m, [(path, wanted)], lambda ok, msg: self.say(
-            ("Sent %s. %s" % (res.var, res.info.split(". ", 1)[1])) if ok else msg))
+        what = res.var if len(res.files) == 1 else "%s and %s" % (
+            ", ".join(f[2] for f in res.files[:-1]), res.files[-1][2])
+        self.say("Sending %s..." % what)
+        send_ti.send_prepared(m, jobs, lambda ok, msg: self.say(("Sent %s. %s" % (what, how)) if ok else msg))
 
     def close(self):
         """Close: stop, let the picture go, then the host's on_close"""
@@ -528,7 +717,16 @@ class PicturePanel(tk.Frame):
         if self.on_close is not None:
             self.on_close()
 
+    def stop_polling(self):
+        if getattr(self, "poll_job", None) is not None:
+            try:
+                self.win.after_cancel(self.poll_job)
+            except tk.TclError:
+                pass
+            self.poll_job = None
+
     def shutdown(self):
+        self.stop_polling()
         if self.job is not None:
             try:
                 self.after_cancel(self.job)

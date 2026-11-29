@@ -21,6 +21,7 @@ PDF ships in the release); CHANGELOG.md says what changed.
 | `tools/tool_tabs.py` | Tools as closable tabs of the main window (`App.open_tool_tab`; `tool_tabs.window()` for tools written as windows) |
 | `tools/editor.py`, `tools/code_check.py` | The Program editor (a tab of the main window; `python tools/editor.py` opens it alone) and its strict checkers |
 | `tools/calc_manager.py` | Files, backup/restore, Calculator info (clock, OS check, Exit Press-to-Test, Delete all programs, Reset) |
+| `tools/picture_window.py`, `picture_formats.py`, `picture_load.py`, `picture_pages.py` | Make a picture: the panel, the calculators' picture formats, reading PC pictures (GDI+), keeping text and diagrams readable (finding them, measuring letters, cutting into screens, the 84's PAGES viewer) |
 | `tools/calc_models.py` | Each calculator's keys, symbols, paste rules |
 | `tools/calc_files.py`, `calc_backup.py`, `tns_writer.py`, `py2tns.py` | TI file formats, backups, the .tns writer (MPL-1.1, a port of Luna: must stay byte-identical, the self-test compares) |
 | `tools/paths.py` | Where things are saved: `CalcSuite files` beside the exe (the zip), else Documents/LOCALAPPDATA from the source |

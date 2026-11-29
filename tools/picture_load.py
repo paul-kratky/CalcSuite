@@ -31,19 +31,22 @@ class Source(object):
         self.img, self.gdi = img, gdi
         self.cache = {}
 
-    def render(self, tw, th, mode=pf.FIT, bg=(255, 255, 255)):
-        key = (tw, th, mode, tuple(bg))
+    def render(self, tw, th, mode=pf.FIT, bg=(255, 255, 255), crop=None):
+        """The picture (or crop = (x, y, w, h) of it, in its own pixels) on a tw x th Img"""
+        key = (tw, th, mode, tuple(bg), tuple(crop) if crop else None)
         if key not in self.cache:
             out = None
             if self.gdi is not None:
                 try:
-                    out = self.gdi.render(tw, th, mode, bg)
+                    out = self.gdi.render(tw, th, mode, bg, crop)
                 except (OSError, LoadError):
                     out = None
             if out is None:
                 if self.img is None:
                     self.img = self.gdi.whole()
-                out = pf.resample(self.img, tw, th, mode, bg)
+                k = self.img.w / float(self.w)  # whole() may be smaller than the picture
+                out = pf.resample(self.img, tw, th, mode, bg,
+                                  tuple(v * k for v in crop) if crop else None)
             if len(self.cache) > 8:
                 self.cache.clear()
             self.cache[key] = out
@@ -246,10 +249,10 @@ class GdiImage(object):
             if o in _ORIENT:
                 dll.GdipImageRotateFlip(self.h_img, _ORIENT[o])
 
-    def render(self, tw, th, mode, bg):
-        """Scaled by GDI+ (high-quality bicubic) onto a tw x th Img"""
+    def render(self, tw, th, mode, bg, crop=None):
+        """Scaled by GDI+ (high-quality bicubic) onto a tw x th Img; crop: a part of it"""
         dll = _gdi()
-        (sx, sy, sw, sh), (dx, dy, dw, dh) = pf.layout(self.w, self.h, tw, th, mode)
+        (sx, sy, sw, sh), (dx, dy, dw, dh) = pf.layout_crop(self.w, self.h, tw, th, mode, crop)
         dst, g, attr = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
         if dll.GdipCreateBitmapFromScan0(tw, th, 0, ARGB32, None, ctypes.byref(dst)):
             raise OSError("GDI+ couldn't make a picture")
@@ -415,11 +418,20 @@ WM_DROPFILES, WM_NCDESTROY, GWLP_WNDPROC = 0x0233, 0x0082, -4
 
 class DropTarget(object):
     """Files dragged from Explorer onto a Tk widget (a window, or a frame / canvas inside one:
-    each is a window of its own to Windows): on_drop([paths]) on Tk's thread (Windows calls
-    the window procedure there). Nothing happens where Windows says no."""
+    each is a window of its own to Windows): on_drop([paths]) on Tk's thread. Nothing happens
+    where Windows says no.
+
+    The window procedure must never call into Tk (no after(), no widget calls): Windows runs it
+    from inside Tk's own event dispatch, and a Tcl call from a ctypes callback there clears
+    _tkinter's saved thread state, so the next Python callback Tk runs aborts the whole app
+    ("PyEval_RestoreThread: ... thread state is NULL", exit 0xC0000409). So the procedure only
+    stores the paths, and a Tk timer (POLL_MS) hands them to on_drop."""
+
+    POLL_MS = 100
 
     def __init__(self, widget, on_drop):
         self.ok = False
+        self.pending = []  # Paths the window procedure stored; poll() takes them (a list append is atomic)
         if sys.platform != "win32":
             return
         try:
@@ -442,12 +454,13 @@ class DropTarget(object):
 
             def proc(hwnd, msg, wp, lp):
                 if msg == WM_DROPFILES:
+                    # Only Windows calls here: no Tk (see the class comment)
                     try:
-                        files = _drop_files(wp)
+                        self.pending.append(_drop_files(wp))
+                    except Exception as e:
+                        self.pending.append(e)  # Reported by poll(), on Tk's side
+                    finally:
                         sh.DragFinish(wp)
-                        self.tk.after(0, lambda: self.on_drop(files))
-                    except Exception:
-                        pass
                     return 0
                 old = self.old
                 if msg == WM_NCDESTROY:
@@ -459,5 +472,52 @@ class DropTarget(object):
                 return
             sh.DragAcceptFiles(hwnd, True)
             self.ok = True
+            self.job = None
+            # The timer must stop with the widget: tkinter deletes the widget's Python
+            # commands when it's destroyed, and a pending after() would then call a missing
+            # one ("invalid command name ...poll" from Tk's background error handler)
+            widget.bind("<Destroy>", self.stop, add="+")
+            self.poll()
         except (OSError, AttributeError, ValueError, Exception):
             self.ok = False
+
+    def stop(self, ev=None):
+        """The widget is going: no more polling (a <Destroy> on a child is not ours)"""
+        if ev is not None and ev.widget is not self.tk:
+            return
+        if self.job is not None:
+            try:
+                self.tk.after_cancel(self.job)
+            except Exception:
+                pass
+            self.job = None
+
+    def poll(self):
+        """On Tk's thread: hands stored drops to on_drop, then checks again in POLL_MS (stops
+        with the widget)"""
+        self.job = None
+        while self.pending:
+            item = self.pending.pop(0)
+            if isinstance(item, Exception):
+                _log_error("reading files dropped on a window", item)
+            elif item:
+                try:
+                    self.on_drop(item)
+                except Exception as e:
+                    _log_error("opening dropped files", e)
+        try:
+            self.job = self.tk.after(self.POLL_MS, self.poll)
+        except Exception:
+            pass  # The widget is gone: nothing more can be dropped on it
+
+
+def _log_error(what, e):
+    """e (with its traceback) into errors.log through the running app's mirror.log_error;
+    stderr when this module runs without the app (the picture tool alone, the self-test).
+    Never raises."""
+    import traceback
+    detail = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+    try:
+        sys.modules["mirror"].log_error(what, detail=detail)
+    except Exception:
+        sys.stderr.write("CalcSuite, while %s:\n%s\n" % (what, detail))
