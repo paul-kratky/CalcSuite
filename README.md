@@ -48,7 +48,12 @@ No calculator? **Write a program** works without one.
 **Live screens and your keyboard.** Click a screen and type: your keys press the calculator's
 (the Keys panel lists them). Screenshots, recordings, pasted text, Copy answer.
 
-![A TI-84 Plus CE's tab: the live graph screen and the Keys panel](docs/img/calculator-tab.png)
+![A TI-84 Plus CE's tab: the live home screen and the Keys panel](docs/img/calculator-tab.png)
+
+**Keypad.** The calculator's own keypad on the side: click a key, or read which PC key does the
+same (2nd and alpha light up while they're on).
+
+![The Keypad panel on the TI-84 Plus CE's tab](docs/img/keypad.png)
 
 **Symbols.** One click types ∫, √, π, ≤, → and the rest the way each calculator does it (the
 Nspire's through its own menus).
@@ -79,9 +84,14 @@ pinned as buttons or on Ctrl+1 to 9.
 
 ![The Macros panel on the TI-89 Titanium's tab](docs/img/macros.png)
 
+**PC copies.** Your own TI-84 Plus CE or TI-89 Titanium running on the PC, in a CalcSuite tab:
+dump its ROM over USB once, then open it any time without the calculator. CEmu and TiEmu come in
+the zip.
+
+![The PC copies tab with two ROMs for each calculator](docs/img/pc-copies.png)
+
 **Also:** files on the calculator, backups and restore, compare two backups, pictures made into
-calculator images, **PC copy** (your own calculator's ROM running in CEmu or TiEmu in a tab), and
-TI's OS update check.
+calculator images, and TI's OS update check.
 
 ## Guides
 

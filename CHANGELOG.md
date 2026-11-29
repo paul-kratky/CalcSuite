@@ -2,7 +2,7 @@
 
 What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40, Windows 11.
 
-## [Unreleased]
+## [1.0.4] - 2026-11-28
 
 ### Added
 
@@ -77,6 +77,7 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   capnhook v1.1, each pinned by SHA-256) and sends it first.
 
 ### Changed
+
 - **New app icon** (v2, the owner's pick): the PC screen outline and the orange calculator, no tile, filling
   the square; 16, 20, 24 and 32 px drawn on whole pixels so it stays sharp in the title bar and taskbar.
 
@@ -101,6 +102,7 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   (checked first) and shows the ROMs folder.
 
 ### Fixed
+
 - **alpha + Y= on a TI-84 Plus CE** (its FRAC shortcut menu) said there was no such key: the link has no
   code for the OS 5 shortcut menus, so alpha + Y= opens MATH's FRAC tab (the same items), alpha + WINDOW
   the MATH menu (FUNC items), alpha + TRACE VARS' Y-VARS tab.
@@ -151,7 +153,6 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   screen), with 16, 20, 24 and 32 px laid out on whole pixels (not fuzzy) and every part a
   pixel inside the tile (it looked cut off at the corner).
 
-### Fixed
 
 - **TI-89 Titanium: Y=, WINDOW, GRAPH, TBLSET, TABLE, ≈ and DEL did nothing** (the built-in Go
   to macros said "Played" and the 89 stayed on Home). Their codes had diamond as 8192, TILP's
@@ -183,7 +184,6 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
   send the small assembly helpers their programs call (FLIB, FLIB2, copyto_h), in the same
   download; Ecuacion
   (Voyage 200 files, only two of them for the 89) opens its page instead.
-
 
 ## [1.0.3] - 2026-11-28
 
