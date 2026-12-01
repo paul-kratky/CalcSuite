@@ -4,6 +4,8 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-11-30
+
 ### Added
 
 - **Readable pictures: text and diagrams on the TI-84 Plus CE and the TI-Nspire.** Make a
@@ -20,6 +22,11 @@ What changed in the kit, newest first. Tested on a TI-Nspire CX II CAS, OS 6.40,
 - **Dragging a picture onto Make a picture closed CalcSuite.** The drop's window procedure
   called into Tk from inside Tk's own event handling, and Python aborted the app on the next
   event. Drops now wait for Tk's own timer; a drop that can't be read goes to errors.log.
+- **A TI-84 program with a very long line could take minutes to open.** Showing a line so it
+  reads back as exactly the same tokens re-read the whole line for every fix, and worked out
+  every token's position again each time: a 1,200-token line took 15 s, longer ones minutes
+  (found by the weekly fuzzing). Long lines are now fitted a short piece at a time, then checked
+  whole: the text is the same, and a 4,500-token line takes about a second.
 
 ## [1.0.4] - 2026-11-28
 
