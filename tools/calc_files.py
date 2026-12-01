@@ -9,6 +9,8 @@ latest OS names it) through `tivars` (MIT, vendored in tools/third_party_py/), e
 table below (set_token_source("builtin") picks it on purpose).
 """
 
+import bisect
+import itertools
 import json
 import os
 import re
@@ -925,13 +927,39 @@ def detokenize_84(data):
     return "\n".join(_fit_line_84(toks, names) for toks in lines)
 
 
+# A line longer than twice this many tokens is fitted a window at a time first (see
+# _fit_line_84); the windows overlap by _FIT_CONTEXT tokens so each sees what comes before it
+_FIT_WINDOW = 96
+_FIT_CONTEXT = 24
+
+
 def _fit_line_84(toks, names):
     texts = [names.get(t) for t in toks]
     if any(x is None for x in texts):  # Unknown tokens: shown as hex, can't be read back anyway
         return "".join(x if x is not None else "[%s]" % t.hex().upper() for x, t in zip(texts, toks))
-    want = b"".join(toks)
     if texts and texts[0] == ":":
         texts[0] = " :"  # A ':' starting a line is dropped when read; one after a space isn't
+    # Fitting reads the whole line back once per try, so a long line costs its length squared
+    # (a fuzzed 1,200-token line took 15 s, 2026-11-30). A long line is fitted a window at a
+    # time first: each window is read back with the tokens before it as context, and only its
+    # own tokens are kept. The whole line is then read back as usual, which only has the few
+    # seams the windows missed left to fix, so the result is the same as fitting it whole.
+    if len(toks) > 2 * _FIT_WINDOW:
+        for a in range(0, len(toks), _FIT_WINDOW):
+            c = max(0, a - _FIT_CONTEXT)
+            b = min(len(toks), a + _FIT_WINDOW)
+            fitted = _fit_tokens_84(toks[c:b], texts[c:b])
+            texts[a:b] = fitted[a - c:]
+    return "".join(_fit_tokens_84(toks, texts))
+
+
+def _fit_tokens_84(toks, texts):
+    """Names for `toks` (starting from `texts`) that read back as exactly those tokens, as far
+    as a space before a token or its other names can make them"""
+    texts = list(texts)
+    want = b"".join(toks)
+    if texts and texts[0] == ":":
+        texts[0] = " :"  # A window starting at a ':' (its context is kept separately)
 
     def first_diff(txts):
         try:
@@ -943,17 +971,16 @@ def _fit_line_84(toks, names):
         return next((k for k in range(min(len(got), len(want))) if got[k] != want[k]),
                     min(len(got), len(want)))
 
+    # Where each token ends in the line's bytes (the tokens never change, only their names);
+    # worked out once: recomputing it per try made a long line cubic (fuzz timeout 2026-11-30)
+    ends = list(itertools.accumulate(len(t) for t in toks))
     pos = first_diff(texts)
     for _ in range(4 * len(toks) + 4):
         if pos is None:
             break
         # The token at the first wrong byte, and the one before it: try a space before it, or
         # its other names, until the first wrong byte moves on
-        at, k = 0, 0
-        while k < len(toks) and at + len(toks[k]) <= pos:
-            at += len(toks[k])
-            k += 1
-        ends = [sum(len(t) for t in toks[:j + 1]) for j in range(len(toks))]
+        k = bisect.bisect_right(ends, pos)
         tries = []
         for j in (k, k - 1, k + 1):
             if 0 <= j < len(toks):
@@ -974,7 +1001,7 @@ def _fit_line_84(toks, names):
         if best is None:
             break
         texts, pos = best
-    return "".join(texts)
+    return texts
 
 
 # ---- TI-Basic text -> a TI-84 Plus program (.8xp) ----

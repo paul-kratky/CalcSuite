@@ -7,6 +7,7 @@ and the examples must run on the PC with the shim.
 import os
 import subprocess
 import sys
+import time
 
 # A Windows console in an old code page can't print ►, ∫ or →: never crash on our own output
 for _stream in (sys.stdout, sys.stderr):
@@ -353,6 +354,14 @@ def tokenizer_checks(cf):
         toks = bytes.fromhex(hexed)
         text = cf.detokenize_84(bytes((len(toks), 0)) + toks)
         failures += check(cf.tokenize_84(text) == toks, "84 round trip of %s as %r" % (hexed, text))
+    # A long line that needs fixing everywhere stays fast and exact (fuzzing found a line that
+    # took over 10 s, 2026-11-30: it's fitted a window at a time now)
+    toks = bytes.fromhex("58f032") * 1500
+    t0 = time.perf_counter()
+    text = cf.detokenize_84(toks)
+    took = time.perf_counter() - t0
+    failures += check(cf.tokenize_84(text) == toks and took < 5,
+                      "84 round trip of a 4,500-token line needing fixes everywhere (%.1f s)" % took)
     bad = [b for b, _n in cf._names_84() if b not in (b"\x3f", b"\x3e", b"\x29", b"\x2a") and
            cf.tokenize_84("A" + cf.detokenize_84(b) + "A") != b"A" + b + b"A"]
     failures += check(len(bad) <= 3, "84 round trip of every token on its own (%d of %d don't: "
