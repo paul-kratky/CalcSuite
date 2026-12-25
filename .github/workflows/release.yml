@@ -48,7 +48,7 @@ jobs:
           python-version: '3.11'  # tivars needs 3.11+; the local builds use 3.11 too
 
       - id: msys2
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c  # v2.34.0
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e  # v2.35.0
         with:
           msystem: UCRT64
           update: false
@@ -225,7 +225,7 @@ jobs:
       # GitHub Packages: the same zip (with its checksum and signed attestation) in GitHub's
       # registry, shown in the repository's Packages box. Anyone can fetch it without signing in:
       #   oras pull ghcr.io/paul-kratky/calcsuite:<version>
-      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128  # v2.0.4
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965  # v2.0.5
         with:
           version: 1.4.0
 
